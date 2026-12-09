@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   STORE_CATEGORIES,
   STORE_CATEGORY_LABELS,
@@ -53,8 +54,14 @@ export function StoreList({ stores }: { stores: Store[] }) {
       {filtered.length === 0 ? (
         <div className="flex flex-col justify-center items-center h-40 text-center">
           <p className="text-cart-ink-60 font-mono text-[11px] tracking-[0.1em]">
-            · 등록된 매장이 없습니다 ·
+            · 아직 등록된 매장이 없어요 ·
           </p>
+          <Link
+            href="/store/intro"
+            className="mt-3 text-[12px] text-cart-ink-60 underline underline-offset-2"
+          >
+            사장님이세요? 앱에서 어떻게 보이는지 먼저 보기
+          </Link>
         </div>
       ) : (
         <div className="pb-8">

@@ -1,0 +1,206 @@
+/* 런하우스 리그 앱 화면 흉내 — 매장 혜택 시안 값(바닥 #121212 · 카드 #1E1E1E · 라임 #CFEF68).
+   /store/intro 체험 페이지의 폰과 매장 등록 양식의 「앱에서 이렇게 보여요」가 함께 쓴다.
+   원본: runhouse-league docs/올리기/11-매장-혜택-모집/웹-미리보기/store-preview.html */
+
+.app {
+  --bg: #121212;
+  --card: #1e1e1e;
+  --card2: #2a2a2a;
+  --fg: #f7f7f8;
+  --fg3: #aeb0b6;
+  --div: rgba(112, 115, 124, 0.22);
+  --lime: #cfef68;
+  --ink: #171719;
+  --ink-mute: #45473d;
+  --lime-grad: radial-gradient(110% 70% at 100% 0%, #fbfbf2 0%, rgba(251, 251, 242, 0) 70%),
+    radial-gradient(90% 70% at 0% 40%, #cfef68 0%, rgba(207, 239, 104, 0) 70%),
+    radial-gradient(80% 60% at 90% 90%, #9fe8c9 0%, rgba(159, 232, 201, 0) 70%), #e4f5a8;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 1.5;
+  word-break: keep-all;
+  font-variant-numeric: tabular-nums;
+}
+:where(.app) button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.app button:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+}
+
+.mute {
+  color: var(--fg3);
+}
+
+/* 목록 카드 */
+.item {
+  width: 100%;
+  text-align: left;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--card);
+  display: flex;
+  gap: 14px;
+  color: var(--fg);
+}
+.photo {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  border-radius: 14px;
+  background: var(--card2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--fg3);
+  overflow: hidden;
+}
+.photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tx {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.nm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.nm > span:first-child {
+  min-width: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.aff {
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: rgba(112, 115, 124, 0.22);
+  color: var(--fg3);
+  font-size: 11px;
+  line-height: 20px;
+  font-weight: 700;
+}
+.meta {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--fg3);
+}
+.ben {
+  font-size: 14px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+.tags {
+  padding-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.tag {
+  align-self: flex-start;
+  display: inline-block;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 24px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: inset 0 0 0 1px rgba(174, 176, 182, 0.5);
+  color: var(--fg);
+}
+.tagLime {
+  box-shadow: none;
+  background: rgba(207, 239, 104, 0.14);
+  color: #daf287;
+}
+.tagBlue {
+  box-shadow: none;
+  background: rgba(147, 184, 250, 0.16);
+  color: #93b8fa;
+}
+
+/* 혜택 카드 (매장 상세) */
+.bcard {
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bcard .h {
+  font-size: 18px;
+  line-height: 27px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.cond {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 4px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.cond > span:last-child {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.btn {
+  width: 100%;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--lime);
+  color: var(--ink) !important;
+  font-size: 15px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.12s;
+}
+.btn:active {
+  transform: scale(0.98);
+}
+.btn[disabled] {
+  background: #232831;
+  color: rgba(174, 176, 182, 0.6) !important;
+  cursor: not-allowed;
+  transform: none;
+}
+.btnLg {
+  height: 52px;
+  font-size: 16px;
+}
+.placeholder {
+  color: var(--fg3);
+  font-style: normal;
+}

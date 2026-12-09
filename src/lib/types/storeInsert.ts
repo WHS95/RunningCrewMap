@@ -2,6 +2,7 @@
 // 등록·수정 입력 타입과 raw DB row 타입.
 
 import type { StoreCategory } from "./store";
+import type { StoreOfferInput } from "@/lib/store/offers";
 
 // DB row 형태 (snake_case)
 export interface StoreRow {
@@ -41,13 +42,11 @@ export interface StorePhotoRow {
   display_order: number;
 }
 
-// 등록 입력
+// 등록 입력 — verification_method · reward_description 은 서버가 offers 에서 만든다(2026-12-09).
 export interface CreateStoreInput {
   name: string;
   category: StoreCategory;
   description?: string;
-  verification_method?: string;
-  reward_description?: string;
   owner_message?: string;
   business_hours?: string;
   contact?: string;
@@ -64,6 +63,9 @@ export interface CreateStoreInput {
   logo?: File;            // 매장 로고 (선택). 1:1 정사각 JPEG.
   photos?: File[];        // 추가 사진 (최대 6장)
   pin?: string;           // 4자리. 서버에서 해싱.
+  offers: StoreOfferInput[];   // 러너 혜택 1~3개
+  confirm_code: string;        // 매장 확인 번호 4자리 (PIN 과 달라야 한다)
+  league_listing: boolean;     // 런하우스 리그 앱 소개 동의
 }
 
 // 수정 입력 (자가 수정 + 어드민)

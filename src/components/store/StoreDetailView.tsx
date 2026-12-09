@@ -19,6 +19,9 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { StoreCategoryIcon } from "./StoreCategoryIcon";
+import { StoreLocationMiniMap } from "./StoreLocationMiniMap";
+import { hasStoreCoords, kakaoMapHref, naverMapHref } from "@/lib/store/mapLinks";
+import { OFFER_LABEL_PRESETS } from "@/lib/store/offers";
 
 type TabType = "info" | "photos";
 
@@ -46,6 +49,10 @@ export function StoreDetailView({ store }: { store: Store }) {
   }, [lightboxIndex]);
 
   const igHandle = store.instagram?.replace(/^@/, "");
+  const hasCoords = hasStoreCoords(store);
+  const naverHref = naverMapHref(store);
+  const kakaoHref = kakaoMapHref(store);
+  const offers = store.offers ?? [];
 
   // 카테고리별 fallback 로고 배경색
   const categoryColorMap: Record<string, string> = {
@@ -168,17 +175,108 @@ export function StoreDetailView({ store }: { store: Store }) {
               </div>
             </div>
 
+            {/* 러너 혜택 (store_offers) — 있으면 옛 「인증 방법 · 혜택」 칸 대신 보여 준다 */}
+            {offers.length > 0 && (
+              <section aria-labelledby="store-offers-title" className="space-y-2">
+                <div className="flex items-baseline justify-between px-0.5">
+                  <h3
+                    id="store-offers-title"
+                    className="flex items-center gap-1.5 text-[13px] font-semibold text-cart-ink"
+                  >
+                    <Gift className="w-4 h-4 text-[hsl(var(--lime))]" />
+                    러너 혜택 {offers.length}개
+                  </h3>
+                </div>
+                <ul className="space-y-2">
+                  {offers.map((o, i) => (
+                    <li
+                      key={`${o.title}-${i}`}
+                      className="rounded-[4px] border border-cart-rule bg-cart-paper p-3 space-y-1.5"
+                    >
+                      {o.label && (
+                        <span
+                          className={`inline-block max-w-full truncate rounded-full px-2 py-0.5 text-[11px] font-semibold ${offerLabelCls(o.label)}`}
+                        >
+                          {o.label}
+                        </span>
+                      )}
+                      <p className="text-[15px] font-semibold leading-snug text-cart-ink break-words">
+                        {o.title}
+                      </p>
+                      {o.conditions && (
+                        <p className="text-xs text-muted-foreground whitespace-pre-wrap break-words">
+                          <span className="mr-1.5 text-cart-ink-40">조건</span>
+                          {o.conditions}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <p className="flex items-start gap-1.5 px-0.5 text-[11px] text-muted-foreground">
+                  <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0 mt-px" />
+                  크루원이 런하우스 리그 앱에서 혜택을 열어 보여 주면, 직원이 매장 확인 번호를 눌러 확인해요.
+                </p>
+              </section>
+            )}
+
             {/* 정보 카드 목록 */}
             <div className="grid grid-cols-1 gap-2">
-              {/* 위치 */}
-              <div className="flex items-start gap-2 p-2.5 rounded-[4px] bg-cart-paper border border-cart-rule">
-                <MapPin className="w-4 h-4 text-muted-foreground flex-shrink-0 mt-0.5" />
-                <div className="flex-1 min-w-0">
-                  <p className="mr-1 text-xs font-medium">위치</p>
-                  <p className="text-xs text-muted-foreground">
-                    {store.location.address}
-                  </p>
+              {/* 위치 — 주소 + 매장 핀 지도 + 네이버 지도 · 카카오맵 버튼.
+                  러너 위치는 읽지 않는다. 길찾기는 넘어간 지도 앱이 맡는다. */}
+              <div className="rounded-[4px] bg-cart-paper border border-cart-rule overflow-hidden">
+                <div className="flex items-start gap-2 p-2.5">
+                  <MapPin className="w-4 h-4 text-muted-foreground flex-shrink-0 mt-0.5" />
+                  <div className="flex-1 min-w-0">
+                    <p className="mr-1 text-xs font-medium">위치</p>
+                    <p className="text-xs text-muted-foreground">
+                      {store.location.address}
+                    </p>
+                  </div>
                 </div>
+                {hasCoords && (
+                  <div className="border-t border-cart-rule">
+                    <StoreLocationMiniMap
+                      lat={store.location.lat}
+                      lng={store.location.lng}
+                      name={store.name}
+                    />
+                  </div>
+                )}
+                <div className={`grid gap-2 p-2.5 border-t border-cart-rule ${kakaoHref ? "grid-cols-2" : "grid-cols-1"}`}>
+                  <a
+                    href={naverHref}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    className="flex items-center justify-center gap-1.5 h-10 rounded-[4px] border border-cart-rule bg-background text-[13px] font-semibold text-cart-ink hover:border-[hsl(var(--lime))]/40 active:scale-95 transition-transform"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex items-center justify-center w-[18px] h-[18px] rounded-[5px] bg-[#03C75A] text-white text-[11px] font-black leading-none"
+                    >
+                      N
+                    </span>
+                    네이버 지도
+                  </a>
+                  {kakaoHref && (
+                    <a
+                      href={kakaoHref}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      className="flex items-center justify-center gap-1.5 h-10 rounded-[4px] border border-cart-rule bg-background text-[13px] font-semibold text-cart-ink hover:border-[hsl(var(--lime))]/40 active:scale-95 transition-transform"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex items-center justify-center w-[18px] h-[18px] rounded-[5px] bg-[#FEE500] text-[#191919] text-[11px] font-black leading-none"
+                      >
+                        K
+                      </span>
+                      카카오맵
+                    </a>
+                  )}
+                </div>
+                <p className="px-2.5 pb-2.5 text-[11px] text-muted-foreground">
+                  누르면 길찾기 앱으로 넘어가요. 내 위치는 런하우스가 아니라 그 앱이 써요.
+                </p>
               </div>
 
               {/* 영업시간 */}
@@ -194,8 +292,8 @@ export function StoreDetailView({ store }: { store: Store }) {
                 </div>
               )}
 
-              {/* 인증 방법 */}
-              {store.verification_method && (
+              {/* 인증 방법 (옛 매장 — 러너 혜택이 없을 때만) */}
+              {offers.length === 0 && store.verification_method && (
                 <div className="flex items-start gap-2 p-2.5 rounded-[4px] bg-cart-paper border border-cart-rule">
                   <ShieldCheck className="w-4 h-4 text-muted-foreground flex-shrink-0 mt-0.5" />
                   <div className="flex-1 min-w-0">
@@ -207,8 +305,8 @@ export function StoreDetailView({ store }: { store: Store }) {
                 </div>
               )}
 
-              {/* 혜택 */}
-              {store.reward_description && (
+              {/* 혜택 (옛 매장 — 러너 혜택이 없을 때만) */}
+              {offers.length === 0 && store.reward_description && (
                 <div className="flex items-start gap-2 p-2.5 rounded-[4px] bg-cart-paper border border-cart-rule">
                   <Gift className="w-4 h-4 text-muted-foreground flex-shrink-0 mt-0.5" />
                   <div className="flex-1 min-w-0">
@@ -246,25 +344,14 @@ export function StoreDetailView({ store }: { store: Store }) {
                 </div>
               )}
 
-              {/* 링크 (네이버지도 / 이벤트글 / 인스타) */}
-              {(store.naver_map_url || store.event_post_url || igHandle) && (
+              {/* 링크 (이벤트글 / 인스타) — 네이버 지도는 위치 카드 버튼으로 옮겼다 */}
+              {(store.event_post_url || igHandle) && (
                 <div className="p-2.5 rounded-[4px] bg-cart-paper border border-cart-rule">
                   <h3 className="mb-1.5 text-xs font-medium flex items-center gap-1">
                     <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
                     링크
                   </h3>
                   <div className="flex flex-wrap gap-2 mt-1">
-                    {store.naver_map_url && (
-                      <a
-                        href={store.naver_map_url}
-                        target="_blank"
-                        rel="noopener noreferrer nofollow"
-                        className="flex items-center gap-1.5 font-mono text-[10px] tracking-[0.12em] uppercase font-semibold px-3.5 py-2 rounded-[4px] bg-cart-paper border border-cart-rule text-cart-ink hover:border-[hsl(var(--lime))]/40 active:scale-95 transition-transform"
-                      >
-                        <MapPin className="w-3.5 h-3.5" />
-                        네이버지도
-                      </a>
-                    )}
                     {store.event_post_url && (
                       <a
                         href={store.event_post_url}
@@ -429,4 +516,11 @@ export function StoreDetailView({ store }: { store: Store }) {
       )}
     </div>
   );
+}
+
+/** 표시 칩 색 — 앱 시안과 같은 규칙(러닝 인증 = 라임, 크루 단체 = 파랑, 나머지 = 테두리). */
+function offerLabelCls(label: string): string {
+  if (label === OFFER_LABEL_PRESETS[1]) return "bg-[hsl(var(--lime))]/15 text-[hsl(var(--lime))]";
+  if (label === OFFER_LABEL_PRESETS[2]) return "bg-[#93B8FA]/15 text-[#93B8FA]";
+  return "border border-cart-rule text-cart-ink";
 }

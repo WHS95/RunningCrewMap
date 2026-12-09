@@ -27,3 +27,7 @@ export const MARKER_SIZE = {
   logo: 32,
   well: 34,
 } as const;
+
+/** 지도 컨테이너에 거는 다크 반전 필터(NaverMap · 위치 선택 지도 · 매장 미니 지도 공통 값). */
+export const MAP_DARK_FILTER =
+  "invert(0.92) hue-rotate(180deg) saturate(0.55) brightness(0.95) contrast(0.95)";

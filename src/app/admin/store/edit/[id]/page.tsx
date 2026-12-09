@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { getStoreByIdAdmin } from "@/lib/server/stores";
 import { isSignedAdmin } from "@/lib/server/adminSession";
+import { loadStoreLeagueSettings } from "@/lib/server/storeLeague";
 import type { StoreEditInitial } from "@/components/store/StoreEditForm";
 import { StoreEditClient } from "./StoreEditClient";
 
@@ -17,6 +18,7 @@ export default async function AdminStoreEditPage({ params }: Props) {
   const { id } = await params;
   const store = await getStoreByIdAdmin(id);
   if (!store) notFound();
+  const league = await loadStoreLeagueSettings(id);
 
   // Store → StoreEditInitial 형 변환. transformStore가 detail_address를
   // 별도 필드로 보존하지 않으므로 address ≠ main_address 휴리스틱으로 복원.
@@ -51,6 +53,12 @@ export default async function AdminStoreEditPage({ params }: Props) {
       photo_url,
       display_order: idx,
     })),
+    league: {
+      offers: league.offers,
+      league_listing: league.league_listing,
+      has_confirm_code: league.has_confirm_code,
+      confirm_code_set_at: league.confirm_code_set_at,
+    },
   };
 
   return (
@@ -59,6 +67,13 @@ export default async function AdminStoreEditPage({ params }: Props) {
         <h1 className="text-2xl font-semibold">매장 수정</h1>
         <p className="text-sm text-cart-ink-60 mt-1">
           어드민 모드 — 토큰 없이 진입 (미들웨어 권한 검증)
+        </p>
+        <p className="text-xs text-cart-ink-60 mt-2">
+          리그 앱 소개: {league.league_listing ? "동의" : "안 함"} · 지역:{" "}
+          {league.region_sido
+            ? `${league.region_sido} ${league.region_sigungu ?? "(시·군·구 미확인)"}`
+            : "미확인"}{" "}
+          · 확인 번호: {league.has_confirm_code ? "있음" : "없음"}
         </p>
         {!store.is_visible && (
           <p className="text-xs text-amber-300 mt-2">

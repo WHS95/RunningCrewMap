@@ -16,6 +16,20 @@ import { authorizeStoreEdit, canEditStore } from "@/lib/server/storeAuth";
 import { Limits, RATE_LIMIT_MESSAGE, clientIpHash, hitThrottle } from "@/lib/server/throttle";
 import { MAX_FAILED_ATTEMPTS, LOCK_DURATION_MS, recordPinFailure } from "@/lib/server/pin-auth";
 import { STORE_CATEGORIES, type StoreAdmin, type StoreCategory } from "@/lib/types/store";
+import {
+  checkConfirmCode,
+  computeStoreRegion,
+  insertStoreOffers,
+  pinMatchesStoreConfirmCode,
+  regionFromAddress,
+  saveConfirmCode,
+} from "@/lib/server/storeLeague";
+import {
+  StoreOffersRegisterSchema,
+  offersDigest,
+  summarizeOffers,
+  type StoreOfferInput,
+} from "@/lib/store/offers";
 
 // 서버 액션은 공개 POST 엔드포인트다. 미들웨어는 /admin 페이지 요청만 막고 `auth=true`
 // 쿠키는 서명이 없어 누구나 만들 수 있으므로, 관리자 권한은 서명 쿠키(admin_sig)까지
@@ -26,7 +40,7 @@ async function isAdminRequest(): Promise<boolean> {
 
 const UNAUTHORIZED = "권한이 없습니다. 관리자 로그인을 다시 해 주세요.";
 
-// 매장 수정 권한(canEditStore · authorizeStoreEdit)은 src/lib/server/storeAuth.ts —
+// 매장 수정 권한(canEditStore · authorizeStoreEdit)은 src/lib/server/storeAuth.ts — storeLeague.ts 와 같이 쓴다.
 // 세션은 pin_set_at 대조, edit_token 은 상수 시간 비교(2026-12-09 검토 3번).
 
 // ----- 캐시 무효화 -----
@@ -50,8 +64,6 @@ export interface RegisterStorePayload {
   name: string;
   category: StoreCategory;
   description?: string;
-  verification_method?: string;
-  reward_description?: string;
   owner_message?: string;
   business_hours?: string;
   contact?: string;
@@ -70,6 +82,12 @@ export interface RegisterStorePayload {
   logo_thumb_url?: string | null;
   /** storePhotos 버킷 공개 URL (최대 6장) */
   photo_urls?: string[];
+  /** 러너 혜택 1~3개 (2026-12-09). verification_method · reward_description 은 서버가 여기서 만든다. */
+  offers: StoreOfferInput[];
+  /** 매장 확인 번호 4자리 — 직원이 러너 폰에 눌러 혜택 사용을 확인한다. 수정용 PIN 과 달라야 한다. */
+  confirm_code: string;
+  /** 런하우스 리그 앱 소개 동의 */
+  league_listing: boolean;
 }
 
 const MAX_STORE_PHOTOS = 6;
@@ -122,8 +140,27 @@ export async function registerStore(
   if (!(STORE_CATEGORIES as readonly string[]).includes(payload.category))
     return { success: false, error: "카테고리를 확인해 주세요." };
 
+  // 러너 혜택 · 매장 확인 번호 (2026-12-09). 확인 번호는 PIN 과 달리 건너뛰지 않고 거부한다.
+  const offersParsed = StoreOffersRegisterSchema.safeParse(payload.offers);
+  if (!offersParsed.success)
+    return {
+      success: false,
+      error: offersParsed.error.issues[0]?.message ?? "러너 혜택을 확인해 주세요.",
+    };
+  const offers = offersParsed.data as StoreOfferInput[];
+  const confirmCode = typeof payload.confirm_code === "string" ? payload.confirm_code.trim() : "";
+  const codeErr = await checkConfirmCode(confirmCode);
+  if (codeErr) return { success: false, error: codeErr };
+  if (options?.pin && options.pin === confirmCode)
+    return { success: false, error: "매장 확인 번호는 수정용 PIN과 다른 번호로 정해 주세요." };
+  const leagueListing = payload.league_listing === true;
+  // 기존 웹 화면(매장 상세 · 목록)이 읽는 두 칸 — 혜택에서 서버가 만든다.
+  const legacy = summarizeOffers(offers);
+
   const texts: Record<string, string | null> = {};
   for (const [k, max] of Object.entries(STORE_TEXT_LIMITS)) {
+    // 옛 두 칸(인증 방법 · 혜택 설명)은 혜택(offers)에서 서버가 만든다 — 클라이언트 값은 받지 않는다.
+    if (k === "verification_method" || k === "reward_description") continue;
     const v = sText((payload as unknown as Record<string, unknown>)[k], max);
     if (v === undefined) return { success: false, error: "입력값이 너무 길거나 형식이 올바르지 않습니다." };
     texts[k] = v;
@@ -191,6 +228,10 @@ export async function registerStore(
       logo_thumb_url: logoThumbUrl,
       is_visible: false,
       ...pinFields,
+      verification_method: legacy.verification_method,
+      reward_description: legacy.reward_description,
+      league_listing: leagueListing,
+      ...regionFromAddress(mainAddress),
     })
     .select("id, edit_token")
     .single();
@@ -227,9 +268,17 @@ export async function registerStore(
     return { success: false, error: "매장 등록에 실패했습니다. 잠시 후 다시 시도해 주세요." };
   }
 
+  // 4. 혜택 + 매장 확인 번호. 실패하면 위와 같이 되돌린다(store_offers · store_confirm_codes 도 CASCADE).
+  const leagueErr = await saveRegisterLeague(storeId, offers, confirmCode);
+  if (leagueErr) {
+    console.error("[store] offers/confirm code insert failed:", leagueErr);
+    await serverSupabase.from("stores").delete().eq("id", storeId);
+    return { success: false, error: "매장 등록에 실패했습니다. 잠시 후 다시 시도해 주세요." };
+  }
+
   revalidateTag(STORES_CACHE_TAG);
 
-  // 4. Discord — 실패해도 등록은 성공(로그만).
+  // 5. Discord — 실패해도 등록은 성공(로그만).
   await sendStoreRegistrationNotice(
     {
       id: storeId,
@@ -240,11 +289,30 @@ export async function registerStore(
       lng: longitude,
       description: texts.description,
       instagram: texts.instagram,
+      offersSummary: offersDigest(offers),
+      leagueListing,
     },
     editToken
   ).catch((e) => console.error("[store] discord notify failed:", e));
 
   return { success: true, id: storeId };
+}
+
+// 등록 직후 혜택 · 확인 번호 저장 (내부 전용). 실패하면 오류 문장, 성공하면 null.
+async function saveRegisterLeague(
+  storeId: string,
+  offers: StoreOfferInput[],
+  confirmCode: string
+): Promise<string | null> {
+  const offersRes = await insertStoreOffers(storeId, offers);
+  if (offersRes.error) return offersRes.error;
+  const codeRes = await saveConfirmCode(storeId, confirmCode);
+  if (codeRes.error || !codeRes.setAt) return codeRes.error ?? "confirm code not saved";
+  const { error } = await serverSupabase
+    .from("stores")
+    .update({ confirm_code_set_at: codeRes.setAt })
+    .eq("id", storeId);
+  return error ? error.message : null;
 }
 
 // ----- 등록 알림 (내부 전용 — export 하지 않는다) -----
@@ -258,6 +326,8 @@ async function sendStoreRegistrationNotice(
     lng?: number | null;
     description?: string | null;
     instagram?: string | null;
+    offersSummary?: string;
+    leagueListing?: boolean;
   },
   editToken: string | null
 ): Promise<void> {
@@ -297,6 +367,14 @@ async function sendStoreRegistrationNotice(
     fields.push({
       name: "소개",
       value: store.description.slice(0, 800),
+    });
+  if (store.offersSummary)
+    fields.push({ name: "러너 혜택", value: store.offersSummary.slice(0, 1000) });
+  if (store.leagueListing !== undefined)
+    fields.push({
+      name: "리그 앱 소개",
+      value: store.leagueListing ? "동의" : "안 함",
+      inline: true,
     });
   if (editUrl) fields.push({ name: "자가 수정 URL", value: editUrl });
 
@@ -553,6 +631,17 @@ export async function updateStoreByToken(
     if (error) {
       console.error("[store] location update failed:", error);
       return { success: false, error: "위치 저장에 실패했습니다. 잠시 후 다시 시도해 주세요." };
+    }
+    // 주소가 바뀌면 리그 앱 지역 맞춤용 시·도 · 시·군·구도 다시 채운다 (실패해도 수정은 진행)
+    try {
+      const region = await computeStoreRegion(storeId);
+      const { error: regionErr } = await serverSupabase
+        .from("stores")
+        .update(region)
+        .eq("id", storeId);
+      if (regionErr) console.warn("[store] region update failed:", regionErr.message);
+    } catch (e) {
+      console.warn("[store] region update failed:", e);
     }
   }
 
@@ -915,6 +1004,12 @@ export async function setStorePin(
   const { isWeakPin, hashPin } = await import("@/lib/server/pin");
   if (isWeakPin(pin))
     return { success: false, error: "단순한 PIN은 사용할 수 없습니다." };
+  // 매장 확인 번호(직원이 러너 폰에 누르는 번호)와 같은 PIN 은 받지 않는다
+  if (await pinMatchesStoreConfirmCode(storeId, pin))
+    return {
+      success: false,
+      error: "수정용 PIN은 매장 확인 번호와 다른 번호로 정해 주세요.",
+    };
 
   const hash = await hashPin(pin);
   const pinSetAt = new Date().toISOString();

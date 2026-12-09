@@ -1,5 +1,6 @@
 // src/lib/types/store.ts
 // 매장 도메인 frontend 타입. DB row -> 변환 후 형태.
+import type { StoreOfferView } from "@/lib/store/offers";
 
 export const STORE_CATEGORIES = ["cafe", "restaurant", "pub", "other"] as const;
 export type StoreCategory = (typeof STORE_CATEGORIES)[number];
@@ -37,6 +38,8 @@ export interface Store {
   location: StoreLocation;
   photos: string[]; // display_order 정렬된 URL 배열
   created_at: string;
+  /** 켜진 러너 혜택(store_offers, sort 순). 없으면 옛 verification_method · reward_description 을 보여 준다. */
+  offers?: StoreOfferView[];
 }
 
 // 어드민/편집 화면용. is_visible 포함.
