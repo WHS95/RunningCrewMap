@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { getStoreForEdit } from "@/app/actions/store";
 import { serverSupabase } from "@/lib/server/supabase";
+import { loadStoreLeagueSettings } from "@/lib/server/storeLeague";
 import { CSS_VARIABLES } from "@/lib/constants";
 import type { StoreCategory } from "@/lib/types/store";
 import type { StoreEditInitial } from "@/components/store/StoreEditForm";
@@ -28,11 +29,20 @@ export default async function StoreEditPage({ params, searchParams }: Props) {
     .maybeSingle();
   const pinSet = !!(data as { pin_hash?: string | null } | null)?.pin_hash;
 
+  // 혜택 · 확인 번호 설정 여부 · 리그 앱 소개 동의 (위 getStoreForEdit 가 권한을 확인했다)
+  const league = await loadStoreLeagueSettings(id);
+
   const initial: StoreEditInitial = {
     ...r.store,
     category: r.store.category as StoreCategory,
     // 로고 (선택). getStoreForEdit가 logo_url을 반환하면 그대로 전달.
     logo_url: (r.store as { logo_url?: string }).logo_url,
+    league: {
+      offers: league.offers,
+      league_listing: league.league_listing,
+      has_confirm_code: league.has_confirm_code,
+      confirm_code_set_at: league.confirm_code_set_at,
+    },
   };
 
   return (

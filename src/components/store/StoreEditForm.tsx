@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Upload } from "lucide-react";
@@ -13,31 +13,89 @@ import {
 } from "@/lib/types/store";
 import { storeService } from "@/lib/services/store.service";
 import { updateStoreByToken } from "@/app/actions/store";
+import { updateStoreLeagueSettings } from "@/app/actions/storeLeague";
+import {
+  CONFIRM_CODE_PATTERN,
+  StoreOffersEditSchema,
+  WEAK_4DIGIT_CODES,
+  type StoreOffer,
+  type StoreOfferInput,
+} from "@/lib/store/offers";
+import {
+  StoreOffersEditor,
+  draftFromOffer,
+  offerErrorsFrom,
+  type StoreOfferDraft,
+} from "./StoreOffersEditor";
 import { StoreLocationPickerMap } from "./StoreLocationPickerMap";
 import { StorePhotosUpload, type StorePhotoSlot } from "./StorePhotosUpload";
 import { LogoCropDialog } from "@/components/dialog/LogoCropDialog";
 import { KickerLabel } from "@/components/design/cartographic";
 
-const Schema = z
-  .object({
-    name: z.string().min(1, "필수"),
-    category: z.enum(STORE_CATEGORIES),
-    description: z.string().min(1, "필수").max(500),
-    verification_method: z.string().min(1, "필수"),
-    reward_description: z.string().min(1, "필수"),
-    owner_message: z.string().optional(),
-    business_hours: z.string().optional(),
-    contact: z.string().optional(),
-    instagram: z.string().optional(),
-    naver_map_url: z.string().url().optional().or(z.literal("")),
-    event_post_url: z.string().url().optional().or(z.literal("")),
-  })
-  .refine((v) => !!v.contact || !!v.instagram, {
-    message: "연락처 또는 인스타그램 중 하나는 필수입니다.",
-    path: ["contact"],
-  });
+// hasConfirmCode: 이미 확인 번호가 있는 매장인지 — 없으면 리그 앱 소개를 켤 때 번호가 필수다.
+function buildSchema(hasConfirmCode: boolean) {
+  return z
+    .object({
+      name: z.string().min(1, "필수"),
+      category: z.enum(STORE_CATEGORIES),
+      description: z.string().min(1, "필수").max(500),
+      // 구조화된 혜택이 없을 때(기존 매장)만 직접 적는다. 혜택이 있으면 서버가 혜택에서 만든다.
+      verification_method: z.string().optional(),
+      reward_description: z.string().optional(),
+      owner_message: z.string().optional(),
+      business_hours: z.string().optional(),
+      contact: z.string().optional(),
+      instagram: z.string().optional(),
+      naver_map_url: z.string().url().optional().or(z.literal("")),
+      event_post_url: z.string().url().optional().or(z.literal("")),
+      offers: StoreOffersEditSchema,
+      league_listing: z.boolean(),
+      // 바꿀 때만 적는다. 비워 두면 기존 번호를 그대로 둔다.
+      confirm_code: z
+        .string()
+        .refine((v) => v === "" || CONFIRM_CODE_PATTERN.test(v), "숫자 4자리로 정해 주세요")
+        .refine((v) => !WEAK_4DIGIT_CODES.has(v), "너무 쉬운 번호예요. 다른 번호로 정해 주세요"),
+    })
+    .refine((v) => !!v.contact || !!v.instagram, {
+      message: "연락처 또는 인스타그램 중 하나는 필수입니다.",
+      path: ["contact"],
+    })
+    .superRefine((v, ctx) => {
+      if (v.offers.length === 0) {
+        if (!v.verification_method?.trim())
+          ctx.addIssue({ code: "custom", message: "필수", path: ["verification_method"] });
+        if (!v.reward_description?.trim())
+          ctx.addIssue({ code: "custom", message: "필수", path: ["reward_description"] });
+      }
+      if (v.league_listing && !v.offers.some((o) => o.is_active !== false))
+        ctx.addIssue({
+          code: "custom",
+          message: "런하우스 리그 앱에 소개하려면 켜 둔 혜택이 하나 이상 있어야 해요",
+          path: ["offers"],
+        });
+      if (v.league_listing && !hasConfirmCode && !v.confirm_code)
+        ctx.addIssue({
+          code: "custom",
+          message: "런하우스 리그 앱에 소개하려면 매장 확인 번호를 정해 주세요",
+          path: ["confirm_code"],
+        });
+    });
+}
 
-type FormValues = z.infer<typeof Schema>;
+type FormValues = z.infer<ReturnType<typeof buildSchema>>;
+
+/** 비교용 — 화면 값과 처음 값을 같은 모양으로 맞춘다. */
+function normalizeOffers(list: StoreOfferDraft[] | StoreOfferInput[]): string {
+  return JSON.stringify(
+    (list ?? []).map((o) => ({
+      id: o.id ?? null,
+      l: (o.label ?? "").trim(),
+      title: (o.title ?? "").trim(),
+      c: (o.conditions ?? "").trim(),
+      on: o.is_active !== false,
+    }))
+  );
+}
 
 export interface StoreEditInitial {
   id: string;
@@ -61,6 +119,13 @@ export interface StoreEditInitial {
     longitude: number;
   };
   photos: Array<{ photo_url: string; display_order: number }>;
+  /** 혜택 · 확인 번호 · 리그 앱 소개 동의. 해시는 오지 않는다(설정 여부만). */
+  league?: {
+    offers: StoreOffer[];
+    league_listing: boolean;
+    has_confirm_code: boolean;
+    confirm_code_set_at: string | null;
+  };
 }
 
 export function StoreEditForm({
@@ -107,12 +172,25 @@ export function StoreEditForm({
   const [err, setErr] = useState<string | null>(null);
   const [resetVisibilityNotice, setResetVisibilityNotice] = useState(false);
 
+  const league = initial.league ?? {
+    offers: [],
+    league_listing: false,
+    has_confirm_code: false,
+    confirm_code_set_at: null,
+  };
+  const initialOffers: StoreOfferDraft[] = league.offers.map(draftFromOffer);
+  const schema = useMemo(
+    () => buildSchema(league.has_confirm_code),
+    [league.has_confirm_code]
+  );
+
   const {
     register,
     handleSubmit,
+    control,
     formState: { errors },
   } = useForm<FormValues>({
-    resolver: zodResolver(Schema),
+    resolver: zodResolver(schema),
     defaultValues: {
       name: initial.name,
       category: initial.category,
@@ -125,8 +203,16 @@ export function StoreEditForm({
       instagram: initial.instagram ?? "",
       naver_map_url: initial.naver_map_url ?? "",
       event_post_url: initial.event_post_url ?? "",
+      // 화면 입력값(표시 칸이 빈 문자열 등)이라 스키마 결과 타입과 다르다 — 검증은 zod 가 한다.
+      offers: initialOffers as unknown as FormValues["offers"],
+      league_listing: league.league_listing,
+      confirm_code: "",
     },
   });
+  const watchedOffers = useWatch({ control, name: "offers" }) as unknown as
+    | StoreOfferDraft[]
+    | undefined;
+  const hasStructuredOffers = (watchedOffers?.length ?? 0) > 0;
 
   // 로고 미리보기 object-URL — mainImage 패턴과 동일. logo가 바뀌면 재생성.
   useEffect(() => {
@@ -175,6 +261,30 @@ export function StoreEditForm({
     }
     setSubmitting(true);
     try {
+      // 0) 혜택 · 매장 확인 번호 · 리그 앱 소개 — 바뀐 게 있을 때만. 번호 충돌(PIN과 같음)
+      //    같은 거절이 먼저 나오도록 다른 저장보다 앞에 둔다.
+      const offers = (values.offers as StoreOfferInput[]).map((o) => ({
+        id: o.id,
+        label: o.label ?? null,
+        title: o.title,
+        conditions: o.conditions ?? null,
+        is_active: o.is_active !== false,
+      }));
+      const leagueDirty =
+        normalizeOffers(offers) !== normalizeOffers(initialOffers) ||
+        values.league_listing !== league.league_listing ||
+        !!values.confirm_code;
+      if (leagueDirty) {
+        const res = await updateStoreLeagueSettings(storeId, token ?? null, {
+          offers,
+          leagueListing: values.league_listing,
+          confirmCode: values.confirm_code || undefined,
+        });
+        if (!res.success) {
+          throw new Error(res.error ?? "혜택 저장에 실패했어요.");
+        }
+      }
+
       // 1) 텍스트/카테고리/위치 — 서버 액션 (좌표 변경 감지가 서버에서 일어남)
       const locDiff = diffLocation();
       const textPatch: Record<string, string | undefined> = {};
@@ -182,8 +292,10 @@ export function StoreEditForm({
         "name",
         "category",
         "description",
-        "verification_method",
-        "reward_description",
+        // 구조화된 혜택이 있으면 두 칸은 서버가 혜택에서 만든다 — 여기서 덮어쓰지 않는다.
+        ...(offers.length > 0
+          ? []
+          : (["verification_method", "reward_description"] as const)),
         "owner_message",
         "business_hours",
         "contact",
@@ -421,23 +533,91 @@ export function StoreEditForm({
       <Field label="가게 소개 * (≤500자)" error={errors.description?.message}>
         <textarea {...register("description")} rows={4} className={inputCls} />
       </Field>
-      <Field
-        label="러닝 인증 방식 *"
-        error={errors.verification_method?.message}
-      >
-        <textarea
-          {...register("verification_method")}
-          rows={3}
-          className={inputCls}
+      <section className="space-y-3 rounded-md border border-cart-rule p-3">
+        <div className="space-y-1">
+          <h2 className="text-sm font-semibold text-cart-ink">러너 혜택</h2>
+          <p className="text-xs text-cart-ink-60">
+            크루원이 앱에서 혜택을 열어 보여 주면 받는 혜택이에요. 1~3개까지 자유롭게 정할 수 있어요.
+            직원은 매장 확인 번호를 눌러 사용을 확인해요.
+          </p>
+        </div>
+        <Controller
+          name="offers"
+          control={control}
+          render={({ field }) => {
+            const oe = offerErrorsFrom(errors.offers);
+            return (
+              <StoreOffersEditor
+                value={field.value as unknown as StoreOfferDraft[]}
+                onChange={(next) => field.onChange(next)}
+                listError={oe.list}
+                itemErrors={oe.items}
+                showActiveToggle
+              />
+            );
+          }}
         />
-      </Field>
-      <Field label="혜택 *" error={errors.reward_description?.message}>
-        <textarea
-          {...register("reward_description")}
-          rows={3}
-          className={inputCls}
-        />
-      </Field>
+        {!hasStructuredOffers && (
+          <>
+            <p className="text-xs text-cart-ink-60">
+              혜택을 넣으면 아래 두 칸은 혜택 내용으로 자동으로 채워져요.
+            </p>
+            <Field
+              label="인증 방법 *"
+              error={errors.verification_method?.message}
+            >
+              <textarea
+                {...register("verification_method")}
+                rows={3}
+                className={inputCls}
+              />
+            </Field>
+            <Field label="혜택 *" error={errors.reward_description?.message}>
+              <textarea
+                {...register("reward_description")}
+                rows={3}
+                className={inputCls}
+              />
+            </Field>
+          </>
+        )}
+
+        <Field
+          label={
+            league.has_confirm_code
+              ? "매장 확인 번호 바꾸기 (선택)"
+              : "매장 확인 번호 4자리"
+          }
+          error={errors.confirm_code?.message}
+        >
+          <input
+            type="password"
+            inputMode="numeric"
+            pattern="\d{4}"
+            maxLength={4}
+            autoComplete="off"
+            {...register("confirm_code")}
+            placeholder={league.has_confirm_code ? "바꿀 때만 입력" : "••••"}
+            className={`${inputCls} tracking-[0.4em] text-center`}
+          />
+          <p className="mt-1 text-[11px] text-cart-ink-40">
+            확인 번호는 직원이 러너 폰에 눌러 혜택 사용을 확인하는 번호예요. 수정용 PIN과 달라야 해요.
+            {league.has_confirm_code && league.confirm_code_set_at
+              ? ` 마지막으로 정한 날: ${formatDate(league.confirm_code_set_at)}`
+              : ""}
+          </p>
+        </Field>
+
+        <label className="flex items-start gap-2 text-sm text-cart-ink">
+          <input type="checkbox" {...register("league_listing")} className="mt-1" />
+          <span>
+            런하우스 리그 앱에도 소개해 주세요
+            <span className="block text-[11px] text-cart-ink-40">
+              승인된 매장이면 매장과 켜 둔 혜택이 런하우스 리그 앱에도 보여요.
+            </span>
+          </span>
+        </label>
+      </section>
       <Field label="사장님 한말씀">
         <textarea {...register("owner_message")} rows={2} className={inputCls} />
       </Field>
@@ -489,6 +669,13 @@ export function StoreEditForm({
       </button>
     </form>
   );
+}
+
+function formatDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}`;
 }
 
 const inputCls =
