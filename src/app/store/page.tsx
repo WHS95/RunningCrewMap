@@ -36,6 +36,23 @@ export default async function StoreIndexPage() {
           </Link>
         }
       />
+      {/* 사장님 안내 — 앱에서 매장이 어떻게 보이는지 체험(/store/intro) */}
+      <Link
+        href="/store/intro"
+        className="mb-4 flex items-center justify-between gap-3 rounded-[4px] border border-cart-rule bg-cart-paper px-3 py-3 active:scale-[0.99] transition-transform hover:border-[hsl(var(--lime))]/40"
+      >
+        <span className="min-w-0">
+          <span className="block text-[13px] font-semibold text-cart-ink">
+            사장님이세요? 러너를 반기는 매장이 되어 보세요
+          </span>
+          <span className="block text-[12px] text-cart-ink-60">
+            앱에서 매장이 어떻게 보이는지 먼저 눌러 볼 수 있어요. 입점은 무료예요.
+          </span>
+        </span>
+        <span className="shrink-0 font-mono text-[10px] tracking-[0.12em] text-[hsl(var(--lime))]">
+          미리 보기 →
+        </span>
+      </Link>
       <StoreList stores={stores} />
     </main>
   );
