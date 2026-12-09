@@ -12,7 +12,6 @@ import {
   type StoreCategory,
 } from "@/lib/types/store";
 import { storeService } from "@/lib/services/store.service";
-import { notifyStoreRegistration } from "@/app/actions/store";
 import { StorePhotosUpload, type StorePhotoSlot } from "./StorePhotosUpload";
 import CrewLocationPickerMap from "@/components/map/CrewLocationPickerMap";
 import { LogoCropDialog } from "@/components/dialog/LogoCropDialog";
@@ -269,19 +268,7 @@ export function StoreRegisterForm() {
         photos: photos.filter((p) => p.file).map((p) => p.file as File),
         pin: values.pin,
       });
-      await notifyStoreRegistration(
-        {
-          id,
-          name: values.name,
-          category: values.category,
-          mainAddress: values.main_address,
-          lat,
-          lng,
-          description: values.description,
-          instagram: values.instagram,
-        },
-        { pin: values.pin }
-      );
+      // 표 쓰기 · 승인 대기 · PIN 해싱 · Discord 알림은 서버 액션 registerStore 가 처리한다.
       router.push(`/store/${id}?registered=1`);
     } catch (e) {
       setTopErr(e instanceof Error ? e.message : String(e));

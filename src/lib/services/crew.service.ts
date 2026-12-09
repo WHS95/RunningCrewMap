@@ -10,6 +10,18 @@ import { logger } from "@/lib/utils/logger";
 import { ErrorCode } from "@/lib/types/error";
 import { compressImageFile, generateThumbnail } from "@/lib/utils/imageCompression";
 import { convertToWebP } from "@/lib/utils/imageConversion";
+import {
+  registerCrew,
+  listAdminCrews,
+  adminUpdateCrew,
+  updateCrewVisibility as updateCrewVisibilityAction,
+  deleteCrew as deleteCrewAction,
+} from "@/app/actions/crew";
+
+// 공개 열만 고른다. crews 의 edit_token · pin_* 는 anon 이 읽을 수 없다
+// (2026-12-08 RLS 잠금 — 별표 select 는 permission denied 로 실패한다).
+const PUBLIC_CREW_COLUMNS =
+  "id, name, description, instagram, logo_image_url, logo_thumb_url, founded_date, created_at, updated_at";
 
 // Supabase 응답 타입 정의
 interface DbCrew {
@@ -38,19 +50,6 @@ interface DbCrew {
   crew_activity_locations?: Array<{
     location_name: string;
   }>;
-}
-
-interface DatabaseError {
-  code?: string;
-  message?: string;
-  details?: unknown;
-  [key: string]: unknown;
-}
-
-interface ErrorContext extends Record<string, unknown> {
-  action: string;
-  input?: Record<string, unknown>;
-  metadata?: Record<string, unknown>;
 }
 
 class CrewService {
@@ -281,32 +280,11 @@ class CrewService {
     }
   }
 
-  private async handleDatabaseError(
-    error: DatabaseError,
-    context: ErrorContext
-  ) {
-    if (error.code === "23505") {
-      throw logger.createError(ErrorCode.DUPLICATE_CREW_NAME, {
-        originalError: error,
-        metadata: context,
-      });
-    }
-    if (error.code === "23503") {
-      throw logger.createError(ErrorCode.FOREIGN_KEY_VIOLATION, {
-        originalError: error,
-        metadata: context,
-      });
-    }
-
-    logger.error(logger.createError(ErrorCode.SERVER_ERROR), {
-      action: context.action,
-      details: { error, ...context },
-    });
-    throw logger.createError(ErrorCode.SERVER_ERROR);
-  }
-
   // 크루 생성
-  async createCrew(input: CreateCrewInput): Promise<CrewWithDetails> {
+  async createCrew(
+    input: CreateCrewInput,
+    options?: { pin?: string }
+  ): Promise<CrewWithDetails> {
     try {
       console.log("=== 크루 생성 시작 ===");
       console.log("크루 기본 정보:", {
@@ -346,198 +324,47 @@ class CrewService {
         }
       }
 
-      // 트랜잭션 시작
-      // NOTE: `is_visible` is NOT set here — the anon-key client's RLS policy
-      // may reject explicit boolean overrides on insert. Instead, the post-
-      // create server action `notifyCrewRegistration` flips it to false with
-      // the service-role client (see src/app/actions/crew.ts).
-      const { data: crewData, error: crewError } = await supabase
-        .from("crews")
-        .insert({
+      // 활동 사진은 먼저 올린다. 아직 crew id 가 없으므로 임시 UUID 를 파일명 접두사로 쓴다
+      // (로고와 같은 방식). 표 쓰기는 서버 액션 registerCrew 가 service role 로 한 번에 한다.
+      let photoUrls: string[] = [];
+      if (input.photos && input.photos.length > 0) {
+        const uploadKey = crypto.randomUUID();
+        const uploadResults = await Promise.all(
+          input.photos.map((photo) => this.uploadCrewPhoto(photo, uploadKey))
+        );
+        photoUrls = uploadResults.filter(
+          (url): url is string => url !== null && url !== undefined
+        );
+      }
+
+      const result = await registerCrew(
+        {
           name: input.name,
           description: input.description,
           instagram: input.instagram,
+          founded_date: input.founded_date,
+          location: {
+            main_address: input.location.main_address,
+            detail_address: input.location.detail_address,
+            latitude: input.location.latitude,
+            longitude: input.location.longitude,
+          },
+          activity_days: input.activity_days,
+          age_range: input.age_range,
+          activity_locations: input.activity_locations,
+          join_methods: input.join_methods,
           logo_image_url,
           logo_thumb_url,
-          founded_date: input.founded_date,
-        })
-        .select("id")
-        .single();
-
-      if (crewError) {
-        await this.handleDatabaseError(crewError as unknown as DatabaseError, {
-          action: "createCrew",
-          input: input as unknown as Record<string, unknown>,
+          photo_urls: photoUrls,
+        },
+        { pin: options?.pin }
+      );
+      if (!result.ok) {
+        throw logger.createError(result.code, {
+          metadata: { action: "createCrew" },
         });
       }
-
-      const crewId = crewData!.id;
-
-      // 위치 정보 저장
-      const { error: locationError } = await supabase
-        .from("crew_locations")
-        .insert({
-          crew_id: crewId,
-          main_address: input.location.main_address,
-          detail_address: input.location.detail_address,
-          latitude: input.location.latitude,
-          longitude: input.location.longitude,
-        });
-
-      if (locationError) {
-        await this.handleDatabaseError(
-          locationError as unknown as DatabaseError,
-          {
-            action: "createCrewLocation",
-            input: { crewId, location: input.location } as Record<
-              string,
-              unknown
-            >,
-          }
-        );
-      }
-
-      // 연령대 정보 저장
-      const { error: ageRangeError } = await supabase
-        .from("crew_age_ranges")
-        .insert({
-          crew_id: crewId,
-          min_age: input.age_range.min_age,
-          max_age: input.age_range.max_age,
-        });
-
-      if (ageRangeError) {
-        await this.handleDatabaseError(
-          ageRangeError as unknown as DatabaseError,
-          {
-            action: "createCrewAgeRange",
-            input: { crewId, ageRange: input.age_range } as Record<
-              string,
-              unknown
-            >,
-          }
-        );
-      }
-
-      // 활동 요일 저장
-      const activityDaysData = input.activity_days.map((day) => ({
-        crew_id: crewId,
-        day_of_week: day,
-      }));
-
-      const { error: activityDaysError } = await supabase
-        .from("crew_activity_days")
-        .insert(activityDaysData);
-
-      if (activityDaysError) {
-        await this.handleDatabaseError(
-          activityDaysError as unknown as DatabaseError,
-          {
-            action: "createCrewActivityDays",
-            input: { crewId, activityDays: input.activity_days } as Record<
-              string,
-              unknown
-            >,
-          }
-        );
-      }
-
-      // 활동 장소 저장
-      if (input.activity_locations && input.activity_locations.length > 0) {
-        const activityLocationsData = input.activity_locations.map(
-          (location) => ({
-            crew_id: crewId,
-            location_name: location,
-          })
-        );
-
-        const { error: activityLocationsError } = await supabase
-          .from("crew_activity_locations")
-          .insert(activityLocationsData);
-
-        if (activityLocationsError) {
-          await this.handleDatabaseError(
-            activityLocationsError as unknown as DatabaseError,
-            {
-              action: "createCrewActivityLocations",
-              input: {
-                crewId,
-                activityLocations: input.activity_locations,
-              } as Record<string, unknown>,
-            }
-          );
-        }
-      }
-
-      // 가입 방식 저장
-      if (input.join_methods && input.join_methods.length > 0) {
-        const joinMethodsData = input.join_methods.map((method) => ({
-          crew_id: crewId,
-          method_type: method.method_type,
-          link_url: method.link_url,
-          description: method.description,
-        }));
-
-        const { error: joinMethodsError } = await supabase
-          .from("crew_join_methods")
-          .insert(joinMethodsData);
-
-        if (joinMethodsError) {
-          await this.handleDatabaseError(
-            joinMethodsError as unknown as DatabaseError,
-            {
-              action: "createCrewJoinMethods",
-              input: {
-                crewId,
-                joinMethods: input.join_methods,
-              } as Record<string, unknown>,
-            }
-          );
-        }
-      }
-
-      // 크루 대표 활동 사진 업로드 및 저장
-      if (input.photos && input.photos.length > 0) {
-        // 모든 사진을 병렬로 업로드 (Promise.all)
-        const uploadResults = await Promise.all(
-          input.photos.map((photo) => this.uploadCrewPhoto(photo, crewId))
-        );
-        const photoUrls = uploadResults.filter(
-          (url): url is string => url !== null && url !== undefined
-        );
-
-        // 업로드된 사진 URL을 DB에 저장
-        if (photoUrls.length > 0) {
-          console.log("크루 사진 DB 저장 시작");
-          const photoData = photoUrls.map((url, index) => ({
-            crew_id: crewId,
-            photo_url: url,
-            display_order: index,
-          }));
-
-          const { error: photosError } = await supabase
-            .from("crew_photos")
-            .insert(photoData);
-
-          if (photosError) {
-            console.error("크루 사진 DB 저장 실패:", photosError);
-            await this.handleDatabaseError(
-              photosError as unknown as DatabaseError,
-              {
-                action: "createCrewPhotos",
-                input: {
-                  crewId,
-                  photos: photoUrls,
-                } as Record<string, unknown>,
-              }
-            );
-          } else {
-            console.log("크루 사진 DB 저장 완료");
-          }
-        }
-      } else {
-        console.log("크루 대표 활동 사진 없음");
-      }
+      const crewId = result.id;
 
       console.log("=== 크루 생성 완료 ===");
 
@@ -583,7 +410,7 @@ class CrewService {
       // SQL: SELECT COUNT(*) AS total_visible_crews FROM public.crews WHERE is_visible = true;
       const { count, error } = await supabase
         .from("crews")
-        .select("*", { count: "exact", head: true })
+        .select("id", { count: "exact", head: true })
         .eq("is_visible", true);
 
       if (error) throw error;
@@ -600,7 +427,7 @@ class CrewService {
       .from("crews")
       .select(
         `
-        *,
+        ${PUBLIC_CREW_COLUMNS},
         crew_locations (*),
         crew_activity_days (day_of_week),
         crew_age_ranges (*),
@@ -638,7 +465,7 @@ class CrewService {
     // 가입 방식 정보도 별도로 가져오기
     const { data: joinMethodsData, error: joinMethodsError } = await supabase
       .from("crew_join_methods")
-      .select("*");
+      .select("crew_id, method_type, link_url, description");
 
     if (joinMethodsError) throw joinMethodsError;
 
@@ -767,7 +594,7 @@ class CrewService {
       .from("crews")
       .select(
         `
-        *,
+        ${PUBLIC_CREW_COLUMNS},
         crew_locations (*),
         crew_activity_days (day_of_week),
         crew_age_ranges (*),
@@ -830,7 +657,7 @@ class CrewService {
       // 가입 방식 정보 조회
       const { data: joinMethodsData, error: joinMethodsError } = await supabase
         .from("crew_join_methods")
-        .select("*")
+        .select("crew_id, method_type, link_url, description")
         .eq("crew_id", id);
 
       if (joinMethodsError) throw joinMethodsError;
@@ -901,158 +728,20 @@ class CrewService {
     }
   }
 
-  // 관리자용 크루 목록 조회
+  // 관리자용 크루 목록 조회 — 숨김 크루 포함이라 서버 액션(서명된 관리자 세션)으로 읽는다.
   async getAdminCrews(): Promise<(Crew & { is_visible: boolean })[]> {
-    const { data, error } = await supabase
-      .from("crews")
-      .select(
-        `
-        id,
-        name,
-        logo_image_url,
-        is_visible,
-        description,
-        instagram,
-        created_at,
-        founded_date,
-        crew_locations (
-          main_address,
-          detail_address,
-          latitude,
-          longitude
-        ),
-        crew_activity_days (
-          day_of_week
-        ),
-        crew_age_ranges (
-          min_age,
-          max_age
-        ),
-        crew_activity_locations (
-          location_name
-        ),
-        crew_photos (
-          id,
-          photo_url,
-          display_order
-        )
-      `
-      )
-      .order("created_at", { ascending: false });
-
-    if (error) throw error;
-
-    // 가입 방식 정보도 별도로 가져오기
-    const { data: joinMethodsData, error: joinMethodsError } = await supabase
-      .from("crew_join_methods")
-      .select("*");
-
-    if (joinMethodsError) throw joinMethodsError;
-
-    interface AdminCrewData {
-      id: string;
-      name: string;
-      description: string;
-      instagram?: string;
-      logo_image_url?: string;
-      is_visible: boolean;
-      created_at: string;
-      founded_date: string;
-      crew_locations: Array<{
-        main_address: string;
-        detail_address?: string;
-        latitude: number;
-        longitude: number;
-      }>;
-      crew_activity_days: Array<{
-        day_of_week: string;
-      }>;
-      crew_age_ranges: Array<{
-        min_age: number;
-        max_age: number;
-      }>;
-      crew_activity_locations?: Array<{
-        location_name: string;
-      }>;
-      crew_photos?: Array<{
-        id: string;
-        photo_url: string;
-        display_order: number;
-      }>;
-    }
-
-    return data.map((crew: AdminCrewData) => {
-      // 해당 크루의 가입 방식 정보 찾기
-      const crewJoinMethods =
-        joinMethodsData
-          ?.filter((method) => method.crew_id === crew.id)
-          .map((method) => ({
-            method_type: method.method_type,
-            link_url: method.link_url,
-            description: method.description,
-          })) || [];
-
-      // 인스타그램 DM 사용 여부
-      const useInstagramDm = !!crewJoinMethods.find(
-        (method) => method.method_type === "instagram_dm"
-      );
-
-      // 오픈채팅 링크
-      const openChatMethod = crewJoinMethods.find(
-        (method) =>
-          method.method_type === "open_chat" || method.method_type === "other"
-      );
-      const openChatLink = openChatMethod?.link_url || undefined;
-
-      return {
-        id: crew.id,
-        name: crew.name,
-        description: crew.description,
-        instagram: crew.instagram,
-        logo_image: crew.logo_image_url,
-        created_at: crew.created_at,
-        founded_date: crew.founded_date,
-        is_visible: crew.is_visible,
-        activity_day: crew.crew_activity_days
-          ?.map((d: { day_of_week: string }) => d.day_of_week)
-          .join(", "),
-        age_range: crew.crew_age_ranges?.[0]
-          ? `${crew.crew_age_ranges[0].min_age}~${crew.crew_age_ranges[0].max_age}세`
-          : undefined,
-        location: {
-          lat: crew.crew_locations[0]?.latitude || 0,
-          lng: crew.crew_locations[0]?.longitude || 0,
-          main_address: crew.crew_locations[0]?.main_address || "주소 없음",
-          address: crew.crew_locations[0]?.detail_address || "",
-        },
-        activity_locations:
-          crew.crew_activity_locations?.map(
-            (loc: { location_name: string }) => loc.location_name
-          ) || [],
-        photos: crew.crew_photos
-          ? crew.crew_photos
-              .sort((a, b) => a.display_order - b.display_order)
-              .map((photo) => photo.photo_url)
-          : [],
-        join_methods: crewJoinMethods,
-        use_instagram_dm: useInstagramDm,
-        open_chat_link: openChatLink,
-        crew_photos: crew.crew_photos,
-      };
-    });
+    const res = await listAdminCrews();
+    if (!res.ok) throw new Error(res.error);
+    return res.crews;
   }
 
-  // 크루 표시 상태 업데이트
+  // 크루 표시 상태 업데이트 — 서버 액션(관리자 전용)
   async updateCrewVisibility(
     crewId: string,
     isVisible: boolean
   ): Promise<void> {
-    const { error } = await supabase
-      .from("crews")
-      .update({ is_visible: isVisible })
-      .eq("id", crewId);
-
-    if (error) throw error;
+    const res = await updateCrewVisibilityAction(crewId, isVisible);
+    if (!res.success) throw new Error(res.error || "표시 상태 변경 실패");
   }
 
   // 위치 정보 유효성 검사
@@ -1120,7 +809,7 @@ class CrewService {
     }
   }
 
-  // 크루 정보 업데이트
+  // 크루 정보 업데이트 — 관리자 편집 화면 전용. 표 쓰기는 서버 액션(service role).
   async updateCrew(
     crewId: string,
     updateData: {
@@ -1140,295 +829,31 @@ class CrewService {
         min_age: number;
         max_age: number;
       };
-      logo_image_url?: string; // 로고 이미지 URL 추가
-      logo_thumb_url?: string; // 로고 썸네일 URL 추가
-      use_instagram_dm?: boolean; // 인스타그램 DM 사용 여부 추가
-      open_chat_link?: string; // 오픈채팅 링크 추가
+      logo_image_url?: string; // 로고 이미지 URL
+      logo_thumb_url?: string; // 로고 썸네일 URL
+      use_instagram_dm?: boolean; // 인스타그램 DM 사용 여부
+      open_chat_link?: string; // 오픈채팅 링크
       crew_photos?: {
-        // 크루 활동 사진 관련 필드 추가
         existing: string[]; // 유지할 기존 사진 ID 목록
         new: string[]; // 새로 업로드된 사진 URL 목록
       };
     }
   ): Promise<void> {
-    try {
-      // 위치 정보 유효성 검사
-      this.validateLocation(updateData.location);
-
-      // 1+2. 기본 크루 정보 + 위치 정보 병렬 업데이트
-      const [crewResult, locationResult] = await Promise.all([
-        supabase
-          .from("crews")
-          .update({
-            name: updateData.name,
-            description: updateData.description,
-            instagram: updateData.instagram || null,
-            founded_date: updateData.founded_date || undefined,
-            logo_image_url: updateData.logo_image_url || undefined,
-            logo_thumb_url: updateData.logo_thumb_url || undefined,
-          })
-          .eq("id", crewId),
-        supabase
-          .from("crew_locations")
-          .update({
-            main_address: updateData.location.main_address,
-            detail_address: updateData.location.detail_address,
-            latitude: updateData.location.latitude,
-            longitude: updateData.location.longitude,
-          })
-          .eq("crew_id", crewId),
-      ]);
-
-      if (crewResult.error) throw crewResult.error;
-      if (locationResult.error) throw locationResult.error;
-
-      // 3-6. 독립적인 삭제 작업들을 병렬 실행
-      const deleteResults = await Promise.all([
-        supabase.from("crew_activity_days").delete().eq("crew_id", crewId),
-        updateData.activity_locations && updateData.activity_locations.length > 0
-          ? supabase
-              .from("crew_activity_locations")
-              .delete()
-              .eq("crew_id", crewId)
-          : Promise.resolve({ error: null }),
-        supabase.from("crew_join_methods").delete().eq("crew_id", crewId),
-      ]);
-
-      for (const result of deleteResults) {
-        if (result.error) throw result.error;
-      }
-
-      // 3-6. 삭제 후 독립적인 삽입 작업들을 병렬 실행
-      const joinMethods: {
-        crew_id: string;
-        method_type: string;
-        link_url: string | null;
-        description: string;
-      }[] = [];
-      if (updateData.use_instagram_dm) {
-        joinMethods.push({
-          crew_id: crewId,
-          method_type: "instagram_dm",
-          link_url: null,
-          description: "인스타그램 DM으로 문의",
-        });
-      }
-      if (updateData.open_chat_link) {
-        joinMethods.push({
-          crew_id: crewId,
-          method_type: "open_chat",
-          link_url: updateData.open_chat_link,
-          description: "오픈채팅 링크로 참여",
-        });
-      }
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const insertPromises: PromiseLike<{ error: any }>[] = [
-        supabase.from("crew_activity_days").insert(
-          updateData.activity_days.map((day) => ({
-            crew_id: crewId,
-            day_of_week: day,
-          }))
-        ),
-      ];
-
-      if (updateData.age_range) {
-        insertPromises.push(
-          supabase
-            .from("crew_age_ranges")
-            .update({
-              min_age: updateData.age_range.min_age,
-              max_age: updateData.age_range.max_age,
-            })
-            .eq("crew_id", crewId)
-        );
-      }
-
-      if (
-        updateData.activity_locations &&
-        updateData.activity_locations.length > 0
-      ) {
-        insertPromises.push(
-          supabase.from("crew_activity_locations").insert(
-            updateData.activity_locations.map((location) => ({
-              crew_id: crewId,
-              location_name: location,
-            }))
-          )
-        );
-      }
-
-      if (joinMethods.length > 0) {
-        insertPromises.push(
-          supabase.from("crew_join_methods").insert(joinMethods)
-        );
-      }
-
-      const insertResults = await Promise.all(insertPromises);
-      for (const result of insertResults) {
-        if (result.error) throw result.error;
-      }
-
-      // 7. 크루 활동 사진 처리 (있는 경우)
-      if (updateData.crew_photos) {
-        try {
-          // 7-1. 기존 크루 사진 중 삭제할 것 찾기 (DB에서 모든 사진 가져오기)
-          const { data: existingPhotos, error: getPhotosError } = await supabase
-            .from("crew_photos")
-            .select("id, photo_url, display_order")
-            .eq("crew_id", crewId);
-
-          if (getPhotosError) throw getPhotosError;
-
-          // 7-2. 유지할 사진 ID 목록에 없는 사진 삭제
-          if (existingPhotos && existingPhotos.length > 0) {
-            const photoIdsToKeep = updateData.crew_photos.existing || [];
-            const photosToDelete = existingPhotos.filter(
-              (photo) => !photoIdsToKeep.includes(photo.id)
-            );
-
-            // 삭제할 사진이 있으면 처리
-            if (photosToDelete.length > 0) {
-              // DB에서 사진 레코드 삭제
-              const photoIdsToDelete = photosToDelete.map((photo) => photo.id);
-              const { error: deletePhotosError } = await supabase
-                .from("crew_photos")
-                .delete()
-                .in("id", photoIdsToDelete);
-
-              if (deletePhotosError) throw deletePhotosError;
-
-              // Storage에서 실제 파일 삭제 시도 (실패해도 계속 진행)
-              for (const photo of photosToDelete) {
-                try {
-                  if (photo.photo_url) {
-                    // URL에서 파일 이름 추출
-                    const url = new URL(photo.photo_url);
-                    const pathParts = url.pathname.split("/");
-                    const fileName =
-                      pathParts[pathParts.length - 1].split("?")[0];
-
-                    await supabase.storage
-                      .from(this.CREW_PHOTOS_BUCKET)
-                      .remove([fileName]);
-                  }
-                } catch (err) {
-                  console.error("사진 파일 삭제 실패:", err);
-                  // 개별 파일 삭제 실패는 무시하고 계속 진행
-                }
-              }
-            }
-          }
-
-          // 7-3. 새 크루 사진 DB에 추가
-          if (
-            updateData.crew_photos.new &&
-            updateData.crew_photos.new.length > 0
-          ) {
-            const maxDisplayOrder =
-              existingPhotos && existingPhotos.length > 0
-                ? Math.max(...existingPhotos.map((p) => p.display_order || 0))
-                : 0;
-
-            const newPhotosData = updateData.crew_photos.new.map(
-              (url, index) => ({
-                crew_id: crewId,
-                photo_url: url,
-                display_order: maxDisplayOrder + index + 1,
-              })
-            );
-
-            const { error: insertPhotosError } = await supabase
-              .from("crew_photos")
-              .insert(newPhotosData);
-
-            if (insertPhotosError) throw insertPhotosError;
-          }
-        } catch (photoError) {
-          console.error("크루 활동 사진 처리 중 오류:", photoError);
-          // 사진 처리 오류는 기록하고 계속 진행
-        }
-      }
-    } catch (error) {
-      console.error("크루 정보 업데이트 실패:", error);
-      throw error;
+    // 위치 정보 유효성 검사(브라우저에서 먼저 — 서버도 다시 검사한다)
+    this.validateLocation(updateData.location);
+    const res = await adminUpdateCrew(crewId, updateData);
+    if (!res.success) {
+      throw new Error(res.error || "크루 정보 업데이트 실패");
     }
   }
 
-  // 크루 삭제
+  // 크루 삭제 — 서버 액션(관리자 전용, 로고·활동 사진 파일 정리 포함)
   async deleteCrew(crewId: string): Promise<void> {
-    try {
-      // 크루 정보 조회 (로고 이미지 URL 확인을 위해)
-      const { data: crew, error: getError } = await supabase
-        .from("crews")
-        .select("logo_image_url, logo_thumb_url")
-        .eq("id", crewId)
-        .single();
-
-      if (getError) {
-        throw logger.createError(ErrorCode.SERVER_ERROR, {
-          originalError: getError,
-          metadata: { action: "deleteCrew", crewId },
-        });
-      }
-
-      // 로고 이미지가 있으면 스토리지에서 삭제
-      if (crew?.logo_image_url) {
-        try {
-          // URL에서 파일 이름 추출
-          const url = new URL(crew.logo_image_url);
-          const pathParts = url.pathname.split("/");
-          const fileName = pathParts[pathParts.length - 1].split("?")[0]; // 쿼리 파라미터 제거
-
-          // 썸네일 파일명도 함께 삭제 (있는 경우)
-          const filesToRemove: string[] = [fileName];
-          if (crew.logo_thumb_url) {
-            try {
-              const thumbUrl = new URL(crew.logo_thumb_url);
-              const thumbParts = thumbUrl.pathname.split("/");
-              const thumbFileName = thumbParts[thumbParts.length - 1].split("?")[0];
-              filesToRemove.push(thumbFileName);
-            } catch (thumbErr) {
-              console.error("썸네일 URL 파싱 실패:", thumbErr);
-            }
-          }
-
-          // 스토리지에서 이미지 삭제
-          const { error: deleteImageError } = await supabase.storage
-            .from(this.BUCKET_NAME)
-            .remove(filesToRemove);
-
-          if (deleteImageError) {
-            // 이미지 삭제 실패는 로깅만 하고 크루 삭제는 계속 진행
-            console.error("크루 로고 이미지 삭제 실패:", deleteImageError);
-          }
-        } catch (imageError) {
-          // 이미지 처리 중 오류는 로깅만 하고 크루 삭제는 계속 진행
-          console.error("크루 로고 이미지 처리 중 오류:", imageError);
-        }
-      }
-
-      // 크루 삭제 (ON DELETE CASCADE로 인해 관련 데이터도 모두 삭제됨)
-      const { error: deleteError } = await supabase
-        .from("crews")
-        .delete()
-        .eq("id", crewId);
-
-      if (deleteError) {
-        throw logger.createError(ErrorCode.SERVER_ERROR, {
-          originalError: deleteError,
-          metadata: { action: "deleteCrew", crewId },
-        });
-      }
-    } catch (error) {
-      if (error instanceof Error && "code" in error) {
-        throw error;
-      }
-      logger.error(logger.createError(ErrorCode.SERVER_ERROR), {
-        action: "deleteCrew",
-        details: { error, crewId },
+    const res = await deleteCrewAction(crewId);
+    if (!res.success) {
+      throw logger.createError(ErrorCode.SERVER_ERROR, {
+        metadata: { action: "deleteCrew", crewId, error: res.error },
       });
-      throw logger.createError(ErrorCode.SERVER_ERROR);
     }
   }
 

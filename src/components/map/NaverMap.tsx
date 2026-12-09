@@ -14,9 +14,8 @@ import {
   CART_INK,
   MARKER_BG,
   MARKER_COUNTER_FILTER,
-  MARKER_TEARDROP_PATH,
-  MARKER_SIZE,
 } from "./markerTokens";
+import { crewMarkerHtml, storeMarkerHtml } from "./markerHtml";
 
 // 마커 이미지 URL — 이전에는 /_next/image로 우회해 64px로 축소했지만, Vercel
 // Image Optimization 무료 한도 초과(402)로 사용 중단. 대신 호출처에서
@@ -39,8 +38,6 @@ const STORE_LABEL: Record<StoreCategory, string> = {
   other: "·",
 };
 
-// 매장 핀 색(단색 빨강). 매장 마커는 크루 마커와 동일한 물방울 형태를 쓰되 배경만 이 색.
-const STORE_PIN_COLOR = "#FC6060";
 
 // ======================================
 // 마커 클러스터링 설정 (수정 가능한 기준들)
@@ -484,123 +481,12 @@ export default function NaverMap({
   // is the proudest moment for a crew so it should be visible without
   // squinting. The teardrop path keeps its original 36×42 viewBox and just
   // scales up — design proportions remain identical to the prototype.
-  const createMarkerContent = useCallback((crew: Crew) => {
-    const { width, height, logo: logoSize, well: wellSize } = MARKER_SIZE;
-
-    // Logo or initial inside the teardrop head
-    let innerContent = "";
-    const crewLogoSrc = crew.logo_thumb_url ?? crew.logo_image;
-    if (crewLogoSrc) {
-      innerContent = `
-        <img
-          src="${markerImg(crewLogoSrc)}"
-          width="${logoSize}"
-          height="${logoSize}"
-          alt="${crew.name}"
-          style="object-fit: cover; width: ${logoSize}px; height: ${logoSize}px; border-radius: 50%; display:block;"
-          loading="lazy"
-          decoding="async"
-          onerror="this.style.display='none'; this.parentElement.innerHTML='<span style=&quot;font-family:Inter,sans-serif;font-weight:700;font-size:18px;color:${CART_INK}&quot;>${crew.name.charAt(0)}</span>'"
-        />
-      `;
-    } else {
-      innerContent = `<span style="font-family:Inter,sans-serif;font-weight:700;font-size:18px;color:${CART_INK};line-height:1;">${crew.name.charAt(0)}</span>`;
-    }
-
-    return `<div style="
-      filter: ${MARKER_COUNTER_FILTER};
-      width: ${width}px;
-      height: ${height}px;
-      position: relative;
-      cursor: pointer;
-    ">
-      <svg width="${width}" height="${height}" viewBox="0 0 36 42" style="position:absolute;inset:0;display:block;">
-        <path
-          d="${MARKER_TEARDROP_PATH}"
-          fill="${MARKER_BG}"
-          stroke="${CART_INK}"
-          stroke-width="1.4"
-          stroke-linejoin="round"
-        />
-      </svg>
-      <div style="
-        position: absolute;
-        top: 5px;
-        left: 50%;
-        transform: translateX(-50%);
-        width: ${wellSize}px;
-        height: ${wellSize}px;
-        background: ${MARKER_BG};
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        overflow: hidden;
-      ">${innerContent}</div>
-    </div>`;
-  }, []);
+  const createMarkerContent = useCallback((crew: Crew) => crewMarkerHtml(crew), []);
 
   // 매장 마커 — 크루 마커와 동일한 물방울 형태 + 원형 head, 배경만 핀 색(빨강).
   // 로고(logo_url)가 있으면 원형으로, 없으면 매장명 첫 글자(흰색).
-  const createStoreMarkerContent = useCallback((store: Store) => {
-    const width = 48;
-    const height = 58;
-    const logoSize = 32;
-    const wellSize = logoSize + 2;
-
-    // 마커 이미지: logo_thumb_url(256px 사전 썸네일) → logo_url → 대표 사진(main_image_url).
-    const markerUrl = store.logo_thumb_url || store.logo_url || store.main_image_url;
-
-    let innerContent = "";
-    if (markerUrl) {
-      innerContent = `
-        <img
-          src="${markerImg(markerUrl)}"
-          width="${logoSize}"
-          height="${logoSize}"
-          alt="${store.name}"
-          style="object-fit: cover; width: ${logoSize}px; height: ${logoSize}px; border-radius: 50%; display:block;"
-          loading="lazy"
-          decoding="async"
-          onerror="this.style.display='none'; this.parentElement.innerHTML='<span style=&quot;font-family:Inter,sans-serif;font-weight:700;font-size:18px;color:#FFFFFF&quot;>${store.name.charAt(0)}</span>'"
-        />
-      `;
-    } else {
-      innerContent = `<span style="font-family:Inter,sans-serif;font-weight:700;font-size:18px;color:#FFFFFF;line-height:1;">${store.name.charAt(0)}</span>`;
-    }
-
-    return `<div style="
-      filter: ${MARKER_COUNTER_FILTER};
-      width: ${width}px;
-      height: ${height}px;
-      position: relative;
-      cursor: pointer;
-    ">
-      <svg width="${width}" height="${height}" viewBox="0 0 36 42" style="position:absolute;inset:0;display:block;">
-        <path
-          d="M18 41 C 18 28, 35 28, 35 16 a 17 17 0 1 0 -34 0 c 0 12, 17 12, 17 25 z"
-          fill="${STORE_PIN_COLOR}"
-          stroke="${CART_INK}"
-          stroke-width="1.4"
-          stroke-linejoin="round"
-        />
-      </svg>
-      <div style="
-        position: absolute;
-        top: 5px;
-        left: 50%;
-        transform: translateX(-50%);
-        width: ${wellSize}px;
-        height: ${wellSize}px;
-        background: ${STORE_PIN_COLOR};
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        overflow: hidden;
-      ">${innerContent}</div>
-    </div>`;
-  }, []);
+  // HTML 은 markerHtml.ts 가 만든다 — 사용자 값은 전부 이스케이프(2026-12-09).
+  const createStoreMarkerContent = useCallback((store: Store) => storeMarkerHtml(store), []);
 
   // 클러스터링을 적용한 마커 생성 함수
   const createMarkersWithClustering = useCallback(

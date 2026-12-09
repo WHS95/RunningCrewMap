@@ -5,6 +5,7 @@
 import "server-only";
 import { serverSupabase } from "@/lib/server/supabase";
 import { isValidPinFormat, normalizeInstagramHandle, verifyPin } from "@/lib/server/pin";
+import { Limits, hitThrottle } from "@/lib/server/throttle";
 
 export const MAX_FAILED_ATTEMPTS = 5;
 export const LOCK_DURATION_MS = 15 * 60 * 1000; // 15분
@@ -71,6 +72,17 @@ export async function verifyCrewPin(
     return { ok: false, reason: "no-pin" };
   }
 
+  // 남용 제한(검토 4번): bcrypt 비교 전에 이 크루에 대한 시도를 예약한다.
+  // 행 단위 5회 잠금은 병렬 요청 앞에서 +1 씩만 오르므로, 실제 상한은 이 시간창 카운터다.
+  // SSO 백채널은 호출 IP 가 서버 하나라 IP 제한은 loginWithPin(브라우저 경로)에서만 건다.
+  if (!(await hitThrottle(...Limits.pinByTarget("crew", row.id)))) {
+    return {
+      ok: false,
+      reason: "locked",
+      unlocksAt: new Date(Date.now() + LOCK_DURATION_MS).toISOString(),
+    };
+  }
+
   const ok = await verifyPin(pin, row.pin_hash);
   if (ok) {
     // 카운터 리셋
@@ -81,41 +93,53 @@ export async function verifyCrewPin(
     return { ok: true, crewId: row.id, pinSetAt: row.pin_set_at };
   }
 
-  // 실패 카운트 증가 — 단일 SQL UPDATE ... RETURNING으로 원자적 read-modify-write.
-  // 동시 실패 요청이 카운터를 갉아먹던 비원자성 경쟁을 닫는다.
+  const fail = await recordPinFailure("crews", row.id, row.failed_pin_attempts);
+  if (fail.locked) return { ok: false, reason: "locked", unlocksAt: fail.unlocksAt };
+
+  return { ok: false, reason: "invalid" };
+}
+
+/**
+ * PIN 실패 1회 기록 — 크루 · 매장 공용(같은 열 이름: failed_pin_attempts · pin_locked_until).
+ * 읽은 값 그대로일 때만 +1 하는 CAS. 경합으로 빗나가면 최신값을 다시 읽는다.
+ * MAX_FAILED_ATTEMPTS 에 닿으면 LOCK_DURATION_MS 동안 잠근다.
+ * (병렬 요청 앞에서는 +1 만 오를 수 있다 — 상한은 hitThrottle 시간창이 맡는다.)
+ */
+export async function recordPinFailure(
+  table: "crews" | "stores",
+  id: string,
+  readAttempts: number
+): Promise<{ locked: false } | { locked: true; unlocksAt: string }> {
+  const current = Number.isFinite(readAttempts) ? readAttempts : 0;
   const { data: incData, error: incErr } = await serverSupabase
-    .from("crews")
-    .update({ failed_pin_attempts: row.failed_pin_attempts + 1 })
-    .eq("id", row.id)
-    // 동시성 가드: 우리가 읽은 값 그대로일 때만 증가 (lost-update 방지).
-    // 경합으로 빗나가면 incData가 비고, 아래 폴백이 처리한다.
-    .eq("failed_pin_attempts", row.failed_pin_attempts)
+    .from(table)
+    .update({ failed_pin_attempts: current + 1 })
+    .eq("id", id)
+    .eq("failed_pin_attempts", current)
     .select("failed_pin_attempts")
     .maybeSingle();
 
   let nextAttempts: number;
   if (incErr || !incData) {
-    // CAS 빗나감(경합) — 안전하게 최신값 재조회. 실패 시 보수적으로 +1.
     const { data: reread } = await serverSupabase
-      .from("crews")
+      .from(table)
       .select("failed_pin_attempts")
-      .eq("id", row.id)
+      .eq("id", id)
       .maybeSingle();
-    nextAttempts = (reread as { failed_pin_attempts: number } | null)
+    nextAttempts = reread
       ? (reread as { failed_pin_attempts: number }).failed_pin_attempts
-      : row.failed_pin_attempts + 1;
+      : current + 1;
   } else {
     nextAttempts = (incData as { failed_pin_attempts: number }).failed_pin_attempts;
   }
 
   if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
-    const lockUntil = new Date(Date.now() + LOCK_DURATION_MS).toISOString();
+    const unlocksAt = new Date(Date.now() + LOCK_DURATION_MS).toISOString();
     await serverSupabase
-      .from("crews")
-      .update({ failed_pin_attempts: 0, pin_locked_until: lockUntil })
-      .eq("id", row.id);
-    return { ok: false, reason: "locked", unlocksAt: lockUntil };
+      .from(table)
+      .update({ failed_pin_attempts: 0, pin_locked_until: unlocksAt })
+      .eq("id", id);
+    return { locked: true, unlocksAt };
   }
-
-  return { ok: false, reason: "invalid" };
+  return { locked: false };
 }

@@ -7,8 +7,8 @@
  *
  * - 가시성 토글(LIVE / PENDING) + ALL 탭
  * - 행별 액션: URL 재발급 · PIN 초기화 · 편집 · 삭제 · 가시성 스위치
- * - 가시성·삭제·토큰 회수·PIN 초기화는 서버 액션(`@/app/actions/store`).
- *   목록 조회는 클라이언트 서비스 (`storeService.getStoreListAdmin`).
+ * - 가시성·삭제·토큰 회수·PIN 초기화·목록 조회 모두 서버 액션(`@/app/actions/store`,
+ *   서명된 관리자 세션 필요). `storeService.getStoreListAdmin`/`deleteStore` 는 그 액션을 부르는 얇은 래퍼.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -210,7 +210,7 @@ export function StoreAdminClient() {
     if (!storeToDelete) return;
     try {
       setIsDeleting(true);
-      // 사진 파일 정리는 클라이언트 서비스가 처리. 이후 캐시 무효화는 서버 액션.
+      // 행 삭제 · 사진 파일 정리 · 캐시 무효화는 서버 액션(deleteStoreAction)이 처리.
       await storeService.deleteStore(storeToDelete.id);
       await revalidateStoresCache();
       toast.success(`${storeToDelete.name} 매장이 삭제되었습니다.`);
