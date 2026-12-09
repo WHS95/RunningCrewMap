@@ -4,6 +4,7 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { serverSupabase } from "./supabase";
 import type { Store, StoreCategory } from "@/lib/types/store";
+import { loadActiveOffersByStore } from "./storeLeague";
 
 export const STORES_CACHE_TAG = "stores";
 const STORES_CACHE_TTL_SECS = 60;
@@ -86,12 +87,15 @@ async function fetchStoresFromDb(): Promise<Store[]> {
     .order("name");
 
   if (error) throw error;
-  return (data as DbStoreRow[]).map(transformStore);
+  const stores = (data as DbStoreRow[]).map(transformStore);
+  // 켜진 러너 혜택 — 따로 읽어 붙인다(마이그레이션 전이거나 실패해도 매장 목록은 그대로 나온다).
+  const offers = await loadActiveOffersByStore(stores.map((s) => s.id));
+  return stores.map((s) => (offers.has(s.id) ? { ...s, offers: offers.get(s.id) } : s));
 }
 
 const fetchStoresCached = unstable_cache(
   fetchStoresFromDb,
-  ["server-stores-v1"],
+  ["server-stores-v2"],
   { revalidate: STORES_CACHE_TTL_SECS, tags: [STORES_CACHE_TAG] }
 );
 
@@ -132,6 +136,11 @@ export const getStoreByIdAdmin = cache(
     if (error) throw error;
     if (!data) return null;
     const row = data as DbStoreRow & { is_visible: boolean };
-    return { ...transformStore(row), is_visible: row.is_visible };
+    const offers = (await loadActiveOffersByStore([row.id])).get(row.id);
+    return {
+      ...transformStore(row),
+      ...(offers ? { offers } : {}),
+      is_visible: row.is_visible,
+    };
   }
 );

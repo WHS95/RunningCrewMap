@@ -126,8 +126,6 @@ class StoreService {
         name: input.name,
         category: input.category,
         description: input.description,
-        verification_method: input.verification_method,
-        reward_description: input.reward_description,
         owner_message: input.owner_message,
         business_hours: input.business_hours,
         contact: input.contact,
@@ -139,6 +137,9 @@ class StoreService {
         logo_url: logo?.url,
         logo_thumb_url: logo?.thumbUrl ?? null,
         photo_urls: photoUrls,
+        offers: input.offers,
+        confirm_code: input.confirm_code,
+        league_listing: input.league_listing,
       },
       { pin: options?.pin ?? input.pin }
     );
