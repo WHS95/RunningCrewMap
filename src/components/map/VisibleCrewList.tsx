@@ -23,6 +23,7 @@ export function VisibleCrewList({
 }: VisibleCrewListProps) {
   const [selectedCrew, setSelectedCrew] = useState<Crew | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
+  const [brokenLogos, setBrokenLogos] = useState<Set<string>>(() => new Set());
 
   const handleCrewSelect = async (crew: Crew) => {
     try {
@@ -70,7 +71,7 @@ export function VisibleCrewList({
                     className='relative flex-shrink-0 group focus:outline-none'
                     title='크루 상세정보 보기'
                   >
-                    {crew.logo_image ? (
+                    {crew.logo_image && !brokenLogos.has(crew.id) ? (
                       <>
                         <Image
                           src={crew.logo_thumb_url ?? crew.logo_image}
@@ -82,13 +83,10 @@ export function VisibleCrewList({
                           className='flex-shrink-0 object-cover transition-opacity duration-fast ease-apple rounded-full group-hover:opacity-90'
                           loading='lazy'
                           priority={false}
-                          onError={(e) => {
-                            const target = e.target as HTMLImageElement;
-                            target.style.display = "none";
-                            target.parentElement!.innerHTML = `<div class="flex items-center justify-center flex-shrink-0 w-12 h-12 rounded-full bg-muted"><span class="text-lg font-medium text-muted-foreground">${crew.name.charAt(
-                              0
-                            )}</span></div>`;
-                          }}
+                          // 로드 실패 시 첫 글자 대체 표시로 — innerHTML 대신 React 상태(이름 이스케이프, 2026-12-09)
+                          onError={() =>
+                            setBrokenLogos((prev) => new Set(prev).add(crew.id))
+                          }
                         />
                         <div className='absolute inset-0 transition-all duration-fast ease-apple rounded-full ring-2 ring-transparent group-hover:ring-primary' />
                       </>
