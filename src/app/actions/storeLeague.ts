@@ -71,6 +71,21 @@ export async function updateStoreLeagueSettings(
       error: "런하우스 리그 앱에 소개하려면 매장 확인 번호를 정해 주세요.",
     };
 
+  // 혜택이 있던 매장은 0개로 만들 수 없다 — 0개가 되면 옛 두 칸(혜택에서 만든 문장)이 그대로 공개되기 때문.
+  // 잠시 멈추려면 혜택을 끈다(켜진 혜택이 없으면 두 칸이 「잠시 쉬고 있어요」로 바뀐다).
+  if (offers.length === 0) {
+    const { count, error: cntErr } = await serverSupabase
+      .from("store_offers")
+      .select("id", { count: "exact", head: true })
+      .eq("store_id", storeId);
+    if (cntErr) return { success: false, error: cntErr.message };
+    if ((count ?? 0) > 0)
+      return {
+        success: false,
+        error: "혜택을 모두 지울 수는 없어요. 잠시 멈추려면 「이 혜택 켜 두기」를 꺼 주세요.",
+      };
+  }
+
   const sync = await syncStoreOffers(storeId, offers);
   if (sync.error) return { success: false, error: sync.error };
 

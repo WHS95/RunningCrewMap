@@ -553,6 +553,8 @@ export function StoreEditForm({
                 listError={oe.list}
                 itemErrors={oe.items}
                 showActiveToggle
+                // 혜택이 있던 매장은 마지막 하나를 지울 수 없다(서버도 막는다) — 잠시 멈추려면 끈다.
+                minCount={initialOffers.length > 0 ? 1 : 0}
               />
             );
           }}
