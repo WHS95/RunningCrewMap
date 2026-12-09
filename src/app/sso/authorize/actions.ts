@@ -32,6 +32,13 @@ export async function ssoLoginWithPin(
   // 기존 loginWithPin 재사용 (잠금·검증 포함)
   const loginResult = await loginWithPin(instagramInput, pin);
   if (!loginResult.ok) {
+    // IP 남용 제한(rate-limited)은 SSO 화면 계약을 바꾸지 않도록 잠금으로 보인다.
+    if (loginResult.reason === "rate-limited")
+      return {
+        ok: false,
+        reason: "locked",
+        unlocksAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      };
     return {
       ok: false,
       reason: loginResult.reason,

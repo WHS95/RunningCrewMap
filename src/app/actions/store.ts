@@ -13,6 +13,8 @@ import {
 import { isSignedAdmin } from "@/lib/server/adminSession";
 import { areFreshUploads, isOwnPublicUrl, removePublicFiles } from "@/lib/server/storageUrl";
 import { authorizeStoreEdit, canEditStore } from "@/lib/server/storeAuth";
+import { Limits, RATE_LIMIT_MESSAGE, clientIpHash, hitThrottle } from "@/lib/server/throttle";
+import { MAX_FAILED_ATTEMPTS, LOCK_DURATION_MS, recordPinFailure } from "@/lib/server/pin-auth";
 import { STORE_CATEGORIES, type StoreAdmin, type StoreCategory } from "@/lib/types/store";
 
 // 서버 액션은 공개 POST 엔드포인트다. 미들웨어는 /admin 페이지 요청만 막고 `auth=true`
@@ -150,6 +152,10 @@ export async function registerStore(
   // 다른 매장·크루가 이미 쓰는 파일이면 거부(검토 2번).
   if (!(await areFreshUploads("storePhotos", [payload.main_image_url, logoUrl, logoThumbUrl, ...photoUrls])))
     return { success: false, error: "사진을 다시 올려 주세요." };
+
+  // 남용 제한(검토 4번) — 해시 · DB 쓰기 전에 IP 당 · 전체 등록 횟수를 예약한다.
+  if (!(await hitThrottle(...Limits.register("store", await clientIpHash()))))
+    return { success: false, error: RATE_LIMIT_MESSAGE };
 
   // PIN(선택, 4자리). 약한 PIN 이면 저장하지 않는다(등록은 진행).
   let pinFields: Record<string, unknown> = {};
@@ -817,19 +823,25 @@ export async function deleteStoreAction(
 }
 
 // ----- PIN 로그인 -----
+// 남용 제한(검토 4번): IP 당 · 매장당 시도를 bcrypt 전에 예약하고, 실패 카운터는 CAS 로 올린다.
 export async function loginStoreWithPin(
   storeName: string,
   pin: string
 ): Promise<{ success: boolean; storeId?: string; error?: string }> {
-  if (!/^\d{4}$/.test(pin))
+  if (typeof pin !== "string" || !/^\d{4}$/.test(pin))
     return { success: false, error: "PIN은 4자리 숫자입니다." };
+  const name = sText(storeName, 100);
+  if (!name) return { success: false, error: "매장을 찾을 수 없습니다." };
+
+  if (!(await hitThrottle(...Limits.pinByIp(await clientIpHash()))))
+    return { success: false, error: RATE_LIMIT_MESSAGE };
 
   const { data, error } = await serverSupabase
     .from("stores")
     .select(
       "id, pin_hash, pin_set_at, failed_pin_attempts, pin_locked_until"
     )
-    .eq("name", storeName)
+    .eq("name", name)
     .maybeSingle();
   if (error || !data) return { success: false, error: "매장을 찾을 수 없습니다." };
   const row = data as {
@@ -848,32 +860,38 @@ export async function loginStoreWithPin(
     row.pin_locked_until &&
     new Date(row.pin_locked_until).getTime() > Date.now()
   )
-    return { success: false, error: "잠시 후 다시 시도해 주세요. (5회 실패 잠금)" };
+    return { success: false, error: `잠시 후 다시 시도해 주세요. (${MAX_FAILED_ATTEMPTS}회 실패 잠금)` };
+
+  if (!(await hitThrottle(...Limits.pinByTarget("store", row.id))))
+    return { success: false, error: RATE_LIMIT_MESSAGE };
 
   const { verifyPin } = await import("@/lib/server/pin");
   const ok = await verifyPin(pin, row.pin_hash);
   if (!ok) {
-    const next = row.failed_pin_attempts + 1;
-    const lockUntil =
-      next >= 5
-        ? new Date(Date.now() + 15 * 60 * 1000).toISOString()
-        : null;
-    await serverSupabase
-      .from("stores")
-      .update({
-        failed_pin_attempts: next,
-        pin_locked_until: lockUntil,
-      })
-      .eq("id", row.id);
+    const fail = await recordPinFailure("stores", row.id, row.failed_pin_attempts);
+    if (fail.locked)
+      return {
+        success: false,
+        error: `잠시 후 다시 시도해 주세요. (${MAX_FAILED_ATTEMPTS}회 실패 잠금, ${Math.round(
+          LOCK_DURATION_MS / 60000
+        )}분)`,
+      };
     return { success: false, error: "PIN이 올바르지 않습니다." };
   }
 
-  // 성공 — 카운터 리셋 + 세션 발급
-  await serverSupabase
+  // 성공 — 카운터 리셋 + 세션 발급. 예전 행에 pin_set_at 이 비어 있으면 지금 시각으로 채운다
+  // (세션은 DB 의 pin_set_at 과 대조하므로 비어 있으면 안 된다).
+  const pinSetAt = row.pin_set_at ?? new Date().toISOString();
+  const { error: resetErr } = await serverSupabase
     .from("stores")
-    .update({ failed_pin_attempts: 0, pin_locked_until: null })
+    .update({
+      failed_pin_attempts: 0,
+      pin_locked_until: null,
+      ...(row.pin_set_at ? {} : { pin_set_at: pinSetAt }),
+    })
     .eq("id", row.id);
-  const tok = createStoreSessionToken(row.id, row.pin_set_at ?? "");
+  if (resetErr) return { success: false, error: "로그인에 실패했습니다. 잠시 후 다시 시도해 주세요." };
+  const tok = createStoreSessionToken(row.id, pinSetAt);
   await setStoreSessionCookie(tok);
   return { success: true, storeId: row.id };
 }
@@ -883,12 +901,16 @@ export async function setStorePin(
   token: string | null,
   pin: string
 ): Promise<{ success: boolean; error?: string }> {
-  if (!/^\d{4}$/.test(pin))
+  if (typeof pin !== "string" || !/^\d{4}$/.test(pin))
     return { success: false, error: "PIN은 4자리 숫자입니다." };
 
   // 권한 (사장님 세션 · edit_token — 관리자 쿠키로는 PIN 을 정하지 않는 그대로)
   if (!(await authorizeStoreEdit(storeId, token, { allowAdmin: false })).ok)
     return { success: false, error: "unauthorized" };
+
+  // 남용 제한(검토 4·8번) — 해시 전에, 매장당 · IP 당.
+  if (!(await hitThrottle(...Limits.pinSet("store", storeId, await clientIpHash()))))
+    return { success: false, error: RATE_LIMIT_MESSAGE };
 
   const { isWeakPin, hashPin } = await import("@/lib/server/pin");
   if (isWeakPin(pin))
@@ -905,7 +927,10 @@ export async function setStorePin(
       pin_locked_until: null,
     })
     .eq("id", storeId);
-  if (error) return { success: false, error: error.message };
+  if (error) {
+    console.error("[store] setStorePin failed:", error);
+    return { success: false, error: "PIN 저장에 실패했습니다. 잠시 후 다시 시도해 주세요." };
+  }
 
   const tok = createStoreSessionToken(storeId, pinSetAt);
   await setStoreSessionCookie(tok);

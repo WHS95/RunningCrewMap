@@ -27,6 +27,7 @@ export enum ErrorCode {
   SERVER_ERROR = "SERVER_ERROR",
   NETWORK_ERROR = "NETWORK_ERROR",
   STORAGE_ERROR = "STORAGE_ERROR",
+  RATE_LIMITED = "RATE_LIMITED",
 }
 
 export interface ErrorDetails {
@@ -70,4 +71,5 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   SERVER_ERROR: "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해주세요.",
   NETWORK_ERROR: "네트워크 연결을 확인해주세요.",
   STORAGE_ERROR: "파일 저장소 오류가 발생했습니다. 다시 시도해주세요.",
+  RATE_LIMITED: "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.",
 };

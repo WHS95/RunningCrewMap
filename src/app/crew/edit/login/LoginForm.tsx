@@ -27,6 +27,8 @@ export default function LoginForm() {
           : Date.now() + 15 * 60 * 1000;
         const mins = Math.max(1, Math.ceil((unlock - Date.now()) / 60000));
         setError(`5회 잘못 입력하셨습니다. ${mins}분 후 다시 시도해주세요.`);
+      } else if (res.reason === "rate-limited") {
+        setError("요청이 너무 많아요. 잠시 후 다시 시도해 주세요.");
       } else if (res.reason === "no-pin") {
         setError(
           "이 크루는 아직 수정 PIN을 설정하지 않았어요. 등록 시 받으신 수정 링크에서 PIN을 먼저 설정해주세요."

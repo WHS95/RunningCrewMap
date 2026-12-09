@@ -11,6 +11,7 @@ import {
   removePublicFiles,
 } from "@/lib/server/storageUrl";
 import { ErrorCode } from "@/lib/types/error";
+import { Limits, clientIpHash, hitThrottle } from "@/lib/server/throttle";
 import { ACTIVITY_DAYS, type JoinMethod } from "@/lib/types/crewInsert";
 import type { Crew } from "@/lib/types/crew";
 
@@ -172,6 +173,10 @@ export async function registerCrew(
     !(await areFreshUploads("crewActivePicture", photoUrls))
   )
     return { ok: false, code: ErrorCode.UPLOAD_FAILED };
+
+  // 남용 제한(검토 4번) — 해시 · DB 쓰기 전에 IP 당 · 전체 등록 횟수를 예약한다.
+  if (!(await hitThrottle(...Limits.register("crew", await clientIpHash()))))
+    return { ok: false, code: ErrorCode.RATE_LIMITED };
 
   // PIN: 신규 등록은 정확히 8자리(isValidNewPinFormat)만. 형식이 틀리면 저장하지 않는다
   // (등록은 막지 않는다 — 크루장은 첫 편집 때 다시 설정할 수 있다).

@@ -56,6 +56,8 @@ export default function SetPinForm({
       }
       if (res.reason === "weak-pin") {
         setError("너무 쉬운 PIN입니다. 다른 숫자로 입력해주세요.");
+      } else if (res.reason === "rate-limited") {
+        setError("요청이 너무 많아요. 잠시 후 다시 시도해 주세요.");
       } else if (res.reason === "bad-format") {
         setError("8자리 숫자를 입력해주세요.");
       } else {
