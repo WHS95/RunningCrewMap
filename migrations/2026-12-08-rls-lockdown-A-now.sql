@@ -65,6 +65,7 @@
 --   1. 이 파일(A) — 지금 바로. 멱등이라 두 번 실행해도 된다.
 --   2. RunningCrewMap 새 코드(fix/public-rls-lockdown) 운영 배포.
 --   3. 2026-12-08-rls-lockdown-B-after-deploy.sql.
+--   B 를 적용한 뒤 A 를 다시 실행하면 4번은 스스로 건너뛴다(B 의 잠금을 되돌리지 않는다).
 --   ⚠️ A 는 crews · stores 의 테이블 단위 SELECT/INSERT/UPDATE 를 회수한다. 테이블 단위 REVOKE 는
 --      그 표의 같은 종류 열 GRANT 까지 함께 지운다. 이후 마이그레이션(예: 2026-12-07 store-offers)이
 --      stores 에 새 공개 열 GRANT 를 했다면, A 나 B 를 다시 실행한 뒤 그 마이그레이션도 다시 실행한다.
@@ -107,29 +108,40 @@ GRANT SELECT (
 
 -- 4. crews · stores 쓰기: 테이블 INSERT/UPDATE 회수 → main 브라우저 코드가 쓰는 열만 GRANT
 --    (edit_token · pin_hash · pin_set_at · failed_pin_attempts · pin_locked_until 은 빠진다)
-REVOKE INSERT, UPDATE ON TABLE public.crews, public.stores FROM anon, authenticated;
-GRANT INSERT (
-  name, description, instagram, logo_image_url, logo_thumb_url, founded_date
-) ON public.crews TO anon, authenticated;
-GRANT UPDATE (
-  name, description, instagram, founded_date, logo_image_url, logo_thumb_url, is_visible
-) ON public.crews TO anon, authenticated;
-GRANT INSERT (
-  name, category, description, verification_method, reward_description, owner_message,
-  business_hours, contact, instagram, naver_map_url, event_post_url, is_visible
-) ON public.stores TO anon, authenticated;
-GRANT UPDATE (
-  name, category, description, verification_method, reward_description, owner_message,
-  business_hours, contact, instagram, naver_map_url, event_post_url,
-  main_image_url, logo_url, logo_thumb_url
-) ON public.stores TO anon, authenticated;
-GRANT ALL ON TABLE public.crews, public.stores TO service_role;
+--    B 를 이미 적용했다면(crews RLS 켜짐) 건너뛴다 — B 뒤에 A 를 다시 돌려도 B 의 잠금(브라우저 쓰기 0,
+--    stores insert 정책 없음)을 되돌리지 않게.
+DO $lockdown_a4$
+BEGIN
+  IF (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.crews'::regclass) THEN
+    RAISE NOTICE 'rls-lockdown-A: B 이후 상태라 4번(브라우저 쓰기 열 GRANT · stores insert 정책)을 건너뜁니다.';
+    RETURN;
+  END IF;
 
--- 브라우저 매장 등록은 승인 대기(is_visible=false)로만 (main 은 false 를 넣는다)
-DROP POLICY IF EXISTS "stores insert public" ON public.stores;
-CREATE POLICY "stores insert public"
-  ON public.stores FOR INSERT TO anon, authenticated
-  WITH CHECK (NOT is_visible);
+  REVOKE INSERT, UPDATE ON TABLE public.crews, public.stores FROM anon, authenticated;
+  GRANT INSERT (
+    name, description, instagram, logo_image_url, logo_thumb_url, founded_date
+  ) ON public.crews TO anon, authenticated;
+  GRANT UPDATE (
+    name, description, instagram, founded_date, logo_image_url, logo_thumb_url, is_visible
+  ) ON public.crews TO anon, authenticated;
+  GRANT INSERT (
+    name, category, description, verification_method, reward_description, owner_message,
+    business_hours, contact, instagram, naver_map_url, event_post_url, is_visible
+  ) ON public.stores TO anon, authenticated;
+  GRANT UPDATE (
+    name, category, description, verification_method, reward_description, owner_message,
+    business_hours, contact, instagram, naver_map_url, event_post_url,
+    main_image_url, logo_url, logo_thumb_url
+  ) ON public.stores TO anon, authenticated;
+  GRANT ALL ON TABLE public.crews, public.stores TO service_role;
+
+  -- 브라우저 매장 등록은 승인 대기(is_visible=false)로만 (main 은 false 를 넣는다)
+  DROP POLICY IF EXISTS "stores insert public" ON public.stores;
+  CREATE POLICY "stores insert public"
+    ON public.stores FOR INSERT TO anon, authenticated
+    WITH CHECK (NOT is_visible);
+END
+$lockdown_a4$;
 
 -- 5. 남용 제한 카운터 (service_role 전용)
 CREATE TABLE IF NOT EXISTS public.request_throttle (
