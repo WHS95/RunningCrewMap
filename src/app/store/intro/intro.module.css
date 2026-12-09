@@ -20,7 +20,7 @@
   display: grid;
   gap: 20px;
 }
-.page button {
+:where(.page) button {
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -420,6 +420,7 @@
 }
 .pad {
   position: relative;
+  flex: 1;
   padding: 52px 16px 28px;
   min-height: 100%;
   display: flex;

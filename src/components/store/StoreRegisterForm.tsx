@@ -409,7 +409,7 @@ export function StoreRegisterForm() {
           <div className="space-y-3">
             <div className="space-y-1.5">
               <div className="flex items-baseline justify-between">
-                <label className="text-[12px] uppercase tracking-[0.18em] text-cart-ink-60">
+                <label className="text-[13px] font-semibold text-cart-ink">
                   대표 사진 *
                 </label>
                 {mainImage && (
@@ -568,7 +568,7 @@ export function StoreRegisterForm() {
             </ValidatedField>
             {/* 로고 (선택) — 업로드 후 1:1 라운드 크롭 + 지도 핀 미리보기 */}
             <div className="space-y-1.5">
-              <label className="text-[12px] uppercase tracking-[0.18em] text-cart-ink-60">
+              <label className="text-[13px] font-semibold text-cart-ink">
                 로고 (선택)
               </label>
               <KickerLabel tone="muted" className="tracking-[0.18em]">
@@ -641,7 +641,7 @@ export function StoreRegisterForm() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[12px] uppercase tracking-[0.18em] text-cart-ink-60">
+              <label className="text-[13px] font-semibold text-cart-ink">
                 추가 사진 (선택, 최대 6장)
               </label>
               <StorePhotosUpload onChange={setPhotos} />
@@ -849,7 +849,7 @@ function AddressStep({
   return (
     <div className="space-y-4">
       <div className="space-y-1.5">
-        <label className="text-[12px] uppercase tracking-[0.18em] text-cart-ink-60">
+        <label className="text-[13px] font-semibold text-cart-ink">
           주소 / 키워드로 검색
         </label>
         <div className="flex gap-2">
@@ -1021,7 +1021,7 @@ function BusinessHoursField({
   return (
     <div className="space-y-3">
       <div className="space-y-1.5">
-        <label className="text-[12px] uppercase tracking-[0.18em] text-cart-ink-60">
+        <label className="text-[13px] font-semibold text-cart-ink">
           영업 요일 (선택)
         </label>
         <div className="flex flex-row flex-nowrap gap-1.5 w-full">
@@ -1077,7 +1077,7 @@ function BusinessHoursField({
 
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
-          <label className="text-[12px] uppercase tracking-[0.18em] text-cart-ink-60">
+          <label className="text-[13px] font-semibold text-cart-ink">
             오픈
           </label>
           <input
@@ -1088,7 +1088,7 @@ function BusinessHoursField({
           />
         </div>
         <div className="space-y-1.5">
-          <label className="text-[12px] uppercase tracking-[0.18em] text-cart-ink-60">
+          <label className="text-[13px] font-semibold text-cart-ink">
             마감
           </label>
           <input
@@ -1101,7 +1101,7 @@ function BusinessHoursField({
       </div>
 
       <div className="space-y-1.5">
-        <label className="text-[12px] uppercase tracking-[0.18em] text-cart-ink-60">
+        <label className="text-[13px] font-semibold text-cart-ink">
           비고 · 예외 (선택)
         </label>
         <textarea
@@ -1167,7 +1167,7 @@ function ValidatedField({
   return (
     <div className="space-y-1.5">
       <div className="flex items-baseline justify-between">
-        <label className="text-[12px] uppercase tracking-[0.18em] text-cart-ink-60">
+        <label className="text-[13px] font-semibold text-cart-ink">
           {label} {required && <span className="text-[hsl(var(--lime))]">*</span>}
         </label>
         {showCheck && (
@@ -1182,9 +1182,9 @@ function ValidatedField({
       </div>
       {children}
       {hint && !showError && (
-        <p className="text-[11px] text-cart-ink-40">{hint}</p>
+        <p className="text-[12px] leading-relaxed text-cart-ink-40">{hint}</p>
       )}
-      {showError && <p className="text-[11px] text-red-500">{error}</p>}
+      {showError && <p className="text-[12px] text-red-500">{error}</p>}
     </div>
   );
 }

@@ -22,7 +22,7 @@
   word-break: keep-all;
   font-variant-numeric: tabular-nums;
 }
-.app button {
+:where(.app) button {
   font: inherit;
   color: inherit;
   cursor: pointer;

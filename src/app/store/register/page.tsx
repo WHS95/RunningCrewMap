@@ -2,15 +2,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { StoreRegisterForm } from "@/components/store/StoreRegisterForm";
+import { CSS_VARIABLES } from "@/lib/constants";
 
 export const metadata: Metadata = {
   title: "매장 등록 — 런하우스",
-  description: "러닝 인증 매장 자가 등록",
+  description: "러너를 반기는 매장으로 등록해요. 입점은 무료예요.",
 };
 
 export default function StoreRegisterPage() {
   return (
-    <main className="mx-auto max-w-xl px-4 py-6">
+    <main
+      className="mx-auto max-w-xl px-4"
+      style={{
+        paddingTop: `calc(${CSS_VARIABLES.HEADER_PADDING} + 1rem)`,
+        paddingBottom: `calc(${CSS_VARIABLES.MOBILE_NAV_PADDING} + 1.5rem)`,
+      }}
+    >
       <h1 className="mb-2 text-2xl font-semibold">매장 등록</h1>
       <p className="mb-4 text-sm text-cart-ink-60">
         러너를 반기는 매장으로 등록해요. 입점은 무료예요. 신청하면 런하우스가 확인한 뒤

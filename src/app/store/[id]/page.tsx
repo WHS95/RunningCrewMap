@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getStoreByIdAdmin } from "@/lib/server/stores";
 import { StoreDetailView } from "@/components/store/StoreDetailView";
+import { CSS_VARIABLES } from "@/lib/constants";
 
 interface Props { params: Promise<{ id: string }> }
 
@@ -21,7 +22,13 @@ export default async function StoreDetailPage({ params }: Props) {
   const store = await getStoreByIdAdmin(id);
   if (!store || !store.is_visible) notFound();
   return (
-    <main className="mx-auto max-w-2xl px-4 py-6">
+    <main
+      className="mx-auto max-w-2xl px-4"
+      style={{
+        paddingTop: `calc(${CSS_VARIABLES.HEADER_PADDING} + 0.5rem)`,
+        paddingBottom: `calc(${CSS_VARIABLES.MOBILE_NAV_PADDING} + 1rem)`,
+      }}
+    >
       <StoreDetailView store={store} />
     </main>
   );
