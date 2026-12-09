@@ -24,6 +24,7 @@ import {
   type StoreOfferInput,
 } from "@/lib/store/offers";
 import { revalidateStoresCache } from "./store";
+import { Limits, RATE_LIMIT_MESSAGE, clientIpHash, hitThrottle } from "@/lib/server/throttle";
 
 function firstIssue(e: z.ZodError): string {
   return e.issues[0]?.message ?? "입력값을 다시 확인해 주세요.";
@@ -55,6 +56,10 @@ export async function updateStoreLeagueSettings(
   if (code) {
     const codeErr = await checkConfirmCode(code);
     if (codeErr) return { success: false, error: codeErr };
+    // 남용 제한(검토 4·8번): 「PIN 과 같다」 오류로 수정 권한자가 PIN 을 대입해 알아내지 못하게,
+    // bcrypt 비교 · 해시 전에 매장당 · IP 당 시도를 예약한다(setStorePin 과 같은 장치).
+    if (!(await hitThrottle(...Limits.pinSet("storecode", storeId, await clientIpHash()))))
+      return { success: false, error: RATE_LIMIT_MESSAGE };
     if (await codeMatchesStorePin(storeId, code))
       return { success: false, error: "매장 확인 번호는 수정용 PIN과 다른 번호로 정해 주세요." };
   }

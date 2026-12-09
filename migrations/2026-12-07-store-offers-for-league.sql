@@ -29,6 +29,9 @@
 --        **이 파일을 B 보다 먼저 돌리거나, 이 파일 뒤에 B 를 다시 돌리면 이 GRANT 가 지워진다**
 --        → 리그 앱이 league_listing · region_* 를 고르는 순간 permission denied.
 --        B 를 (다시) 돌렸으면 이 파일도 다시 돌린다(멱등). 확인 쿼리 ③ 으로 본다.
+--        A(테이블 단위 SELECT/INSERT/UPDATE 회수)를 다시 돌리거나 B 의 ROLLBACK 을 돌린 뒤에도 같다.
+--   - 새 열(league_listing · confirm_code_set_at · region_*)은 A 의 anon INSERT/UPDATE 열 목록에 없다
+--     → B 전에도 브라우저(anon)는 이 열을 쓸 수 없고, 쓰기는 서버 액션(service role)만 한다.
 --
 -- 적용 순서 (사람이 SQL Editor 에서 실행 — 각 단계 뒤 확인 쿼리로 조회해 본다. "Success" 만으로 판단하지 않는다)
 --   1. 2026-12-08-rls-lockdown-A-now.sql            (이미 했으면 건너뜀)
