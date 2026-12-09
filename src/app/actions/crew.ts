@@ -6,6 +6,7 @@ import { CREWS_CACHE_TAG } from "@/lib/server/crews";
 import { getCrewSession } from "@/lib/server/crewSession";
 import { isSignedAdmin } from "@/lib/server/adminSession";
 import {
+  areFreshUploads,
   isOwnPublicUrl,
   removePublicFiles,
 } from "@/lib/server/storageUrl";
@@ -164,6 +165,12 @@ export async function registerCrew(
   if (logoThumbUrl && !isOwnPublicUrl(logoThumbUrl, "crewLogos")) return { ok: false, code: ErrorCode.UPLOAD_FAILED };
   const photoUrls = Array.isArray(payload.photo_urls) ? payload.photo_urls : [];
   if (photoUrls.length > MAX_CREW_PHOTOS || !photoUrls.every((u) => isOwnPublicUrl(u, "crewActivePicture")))
+    return { ok: false, code: ErrorCode.UPLOAD_FAILED };
+  // 다른 크루·매장이 이미 쓰는 파일이면 거부 — 남의 파일을 내 행에 넣어 나중에 지우게 하는 경로 차단.
+  if (
+    !(await areFreshUploads("crewLogos", [logoUrl, logoThumbUrl])) ||
+    !(await areFreshUploads("crewActivePicture", photoUrls))
+  )
     return { ok: false, code: ErrorCode.UPLOAD_FAILED };
 
   // PIN: 신규 등록은 정확히 8자리(isValidNewPinFormat)만. 형식이 틀리면 저장하지 않는다
@@ -628,31 +635,122 @@ export interface CrewEditPayload {
 }
 
 /**
- * public URL에서 파일명을 뽑아 해당 버킷에서 지운다.
- * 사진 교체/삭제 시 Storage에 고아 파일이 남지 않게 하기 위한 것으로,
- * 실패해도 사용자 흐름을 막지 않는다(로그만 남기고 계속 진행).
+ * 수정 입력 검증 · 정규화 (2026-12-09 검토 1번) — 등록(registerCrew)과 같은 규칙.
+ * 기존 값과 같은 필드는 검사하지 않는다(예전 데이터가 지금 규칙에 안 맞아도 다른 칸 저장은 되게).
  */
-async function removeStorageObjectByPublicUrl(
-  bucket: string,
-  publicUrl: string | null | undefined
-): Promise<void> {
-  if (!publicUrl) return;
-  try {
-    const fileName = new URL(publicUrl).pathname.split("/").pop()?.split("?")[0];
-    if (!fileName) return;
-    const { error } = await serverSupabase.storage.from(bucket).remove([fileName]);
-    if (error) {
-      console.error(`removeStorageObjectByPublicUrl(${bucket}) failed:`, error);
-    }
-  } catch (err) {
-    console.error(`removeStorageObjectByPublicUrl(${bucket}) parse failed:`, err);
+function normalizeCrewEdit(
+  raw: CrewEditPayload,
+  prev: CrewForEdit
+): { ok: true; value: CrewEditPayload } | { ok: false; error: string } {
+  const p = (raw ?? {}) as CrewEditPayload;
+  const out: CrewEditPayload = {};
+
+  if (p.name != null && p.name !== prev.name) {
+    const v = str(p.name, 100);
+    if (!v || v.length < 2) return { ok: false, error: "크루명은 2~100자로 적어 주세요." };
+    out.name = v;
   }
+  if (p.description != null && p.description !== prev.description) {
+    const v = str(p.description, 5000);
+    if (!v) return { ok: false, error: "크루 소개는 1~5000자로 적어 주세요." };
+    out.description = v;
+  }
+  if (p.instagram !== undefined && (p.instagram || null) !== prev.instagram) {
+    const v = optStr(typeof p.instagram === "string" ? p.instagram.replace(/^\s*@+/, "") : p.instagram, 100);
+    if (v === undefined || (v && /[@\s]/.test(v)))
+      return { ok: false, error: "인스타그램 아이디를 확인해 주세요." };
+    out.instagram = v;
+  }
+  if (p.activity_day !== undefined && (p.activity_day || null) !== prev.activity_day) {
+    if (p.activity_day !== null && typeof p.activity_day !== "string")
+      return { ok: false, error: "활동 요일을 확인해 주세요." };
+    const parts = (p.activity_day || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => (s.length === 1 ? `${s}요일` : s));
+    const days = Array.from(new Set(parts));
+    if (days.length > 7 || !days.every((d) => (ACTIVITY_DAYS as readonly string[]).includes(d)))
+      return { ok: false, error: "활동 요일을 확인해 주세요." };
+    out.activity_day = days.length > 0 ? days.join(", ") : null;
+  }
+  if (p.age_range !== undefined && (p.age_range || null) !== prev.age_range) {
+    if (p.age_range !== null && typeof p.age_range !== "string")
+      return { ok: false, error: "연령대를 확인해 주세요." };
+    const s = (p.age_range || "").trim();
+    if (s) {
+      const m = s.length <= 50 ? s.match(/(\d+)\s*[~\-—]\s*(\d+)/) : null;
+      const min = m ? Number(m[1]) : NaN;
+      const max = m ? Number(m[2]) : NaN;
+      if (!Number.isInteger(min) || !Number.isInteger(max) || min < 0 || max > 100 || min > max)
+        return { ok: false, error: "연령대를 확인해 주세요." };
+      out.age_range = `${min}~${max}`;
+    } else {
+      out.age_range = null;
+    }
+  }
+  if (Array.isArray(p.activity_locations)) {
+    if (p.activity_locations.length > 20)
+      return { ok: false, error: "활동 장소는 20곳까지 적을 수 있어요." };
+    const locs: string[] = [];
+    for (const l of p.activity_locations) {
+      const v = str(l, 200);
+      if (!v) return { ok: false, error: "활동 장소 이름을 확인해 주세요." };
+      if (!locs.includes(v)) locs.push(v);
+    }
+    out.activity_locations = locs;
+  } else if (p.activity_locations !== undefined) {
+    return { ok: false, error: "활동 장소를 확인해 주세요." };
+  }
+  if (p.location) {
+    const loc: NonNullable<CrewEditPayload["location"]> = {};
+    if (p.location.main_address !== undefined && p.location.main_address !== prev.location.main_address) {
+      const v = str(p.location.main_address, 200);
+      if (!v) return { ok: false, error: "주소를 확인해 주세요." };
+      loc.main_address = v;
+    }
+    if (p.location.detail_address !== undefined) {
+      const v = optStr(p.location.detail_address, 500);
+      if (v === undefined) return { ok: false, error: "상세 주소를 확인해 주세요." };
+      loc.detail_address = v;
+    }
+    if (p.location.latitude !== undefined || p.location.longitude !== undefined) {
+      const lat = coord(p.location.latitude, 90);
+      const lng = coord(p.location.longitude, 180);
+      if (lat === null || lng === null) return { ok: false, error: "지도 위치를 확인해 주세요." };
+      loc.latitude = lat;
+      loc.longitude = lng;
+    }
+    out.location = loc;
+  }
+  if (p.logo !== undefined) {
+    if (p.logo === null) out.logo = null;
+    else {
+      const { image_url, thumb_url } = p.logo;
+      // 이미지 URL 은 우리 공개 버킷 URL 만(바뀐 값만 검사 — 기존 값은 그대로 허용).
+      if (image_url !== prev.logo_image_url && !isOwnPublicUrl(image_url, "crewLogos"))
+        return { ok: false, error: "invalid-image-url" };
+      if (thumb_url && thumb_url !== prev.logo_thumb_url && !isOwnPublicUrl(thumb_url, "crewLogos"))
+        return { ok: false, error: "invalid-image-url" };
+      out.logo = { image_url, thumb_url: thumb_url || null };
+    }
+  }
+  if (p.photos !== undefined) {
+    const fresh = Array.isArray(p.photos?.new) ? p.photos.new : [];
+    const existing = Array.isArray(p.photos?.existing)
+      ? p.photos.existing.filter((x): x is string => typeof x === "string")
+      : [];
+    if (fresh.length > MAX_CREW_PHOTOS || !fresh.every((u) => isOwnPublicUrl(u, "crewActivePicture")))
+      return { ok: false, error: "invalid-image-url" };
+    out.photos = { existing, new: fresh };
+  }
+  return { ok: true, value: out };
 }
 
 export async function updateCrewByToken(
   crewId: string,
   token: string | null,
-  payload: CrewEditPayload
+  rawPayload: CrewEditPayload
 ): Promise<{
   success: boolean;
   error?: string;
@@ -666,19 +764,20 @@ export async function updateCrewByToken(
   }
   const prev = current.crew;
 
-  // 이미지 URL 은 우리 공개 버킷 URL 만 받는다(바뀐 값만 검사 — 기존 값은 그대로 허용).
-  if (payload.logo) {
-    const { image_url, thumb_url } = payload.logo;
-    if (image_url !== prev.logo_image_url && !isOwnPublicUrl(image_url, "crewLogos"))
-      return { success: false, error: "invalid-image-url" };
-    if (thumb_url && thumb_url !== prev.logo_thumb_url && !isOwnPublicUrl(thumb_url, "crewLogos"))
-      return { success: false, error: "invalid-image-url" };
-  }
-  if (payload.photos) {
-    const fresh = Array.isArray(payload.photos.new) ? payload.photos.new : [];
-    if (fresh.length > MAX_CREW_PHOTOS || !fresh.every((u) => isOwnPublicUrl(u, "crewActivePicture")))
-      return { success: false, error: "invalid-image-url" };
-  }
+  const normalized = normalizeCrewEdit(rawPayload, prev);
+  if (!normalized.ok) return { success: false, error: normalized.error };
+  const payload = normalized.value;
+
+  // 새로 받는 이미지가 이미 다른 행이 쓰는 파일이면 거부(검토 2번).
+  const newLogoUrls =
+    payload.logo && payload.logo.image_url !== prev.logo_image_url
+      ? [payload.logo.image_url, payload.logo.thumb_url !== prev.logo_thumb_url ? payload.logo.thumb_url : null]
+      : [];
+  if (
+    !(await areFreshUploads("crewLogos", newLogoUrls)) ||
+    !(await areFreshUploads("crewActivePicture", payload.photos?.new ?? []))
+  )
+    return { success: false, error: "invalid-image-url" };
 
   const changedFields: string[] = [];
 
@@ -931,12 +1030,11 @@ export async function updateCrewByToken(
   // 7-b. 대표 사진(로고) 교체 — crews row는 위 5단계에서 이미 업데이트됐다.
   //      이전 파일은 여기서 Storage에서 지운다(실패해도 진행).
   if (logoChanged) {
-    if (prevLogoUrl && prevLogoUrl !== payload.logo?.image_url) {
-      await removeStorageObjectByPublicUrl("crewLogos", prevLogoUrl);
-    }
-    if (prevLogoThumbUrl && prevLogoThumbUrl !== payload.logo?.thumb_url) {
-      await removeStorageObjectByPublicUrl("crewLogos", prevLogoThumbUrl);
-    }
+    // 다른 행이 같은 파일을 가리키면 removePublicFiles 가 지우지 않는다(검토 2번).
+    await removePublicFiles("crewLogos", [
+      prevLogoUrl && prevLogoUrl !== payload.logo?.image_url ? prevLogoUrl : null,
+      prevLogoThumbUrl && prevLogoThumbUrl !== payload.logo?.thumb_url ? prevLogoThumbUrl : null,
+    ]);
   }
 
   // 7-c. 활동 사진 — 뺀 사진은 DB에서 지우고 Storage 파일도 정리한 뒤,
@@ -954,9 +1052,10 @@ export async function updateCrewByToken(
         console.error("updateCrewByToken crew_photos delete error:", delErr);
         return { success: false, error: "db-photos" };
       }
-      for (const ph of photosToDelete) {
-        await removeStorageObjectByPublicUrl("crewActivePicture", ph.photo_url);
-      }
+      await removePublicFiles(
+        "crewActivePicture",
+        photosToDelete.map((ph) => ph.photo_url)
+      );
     }
 
     if (payload.photos.new.length > 0) {
@@ -1384,6 +1483,14 @@ export async function adminUpdateCrew(
   const newPhotoUrls = input.crew_photos?.new ?? [];
   if (newPhotoUrls.length > MAX_CREW_PHOTOS || !newPhotoUrls.every((u) => isOwnPublicUrl(u, "crewActivePicture")))
     return { success: false, error: "활동 사진 주소가 올바르지 않습니다." };
+  if (
+    !(await areFreshUploads("crewLogos", [
+      logoUrl && logoUrl !== prev.logo_image_url ? logoUrl : null,
+      thumbUrl && thumbUrl !== prev.logo_thumb_url ? thumbUrl : null,
+    ])) ||
+    !(await areFreshUploads("crewActivePicture", newPhotoUrls))
+  )
+    return { success: false, error: "다른 크루·매장이 쓰는 이미지는 넣을 수 없습니다." };
 
   const activityLocations = Array.from(
     new Set(

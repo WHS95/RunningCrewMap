@@ -9,10 +9,10 @@ import {
   createStoreSessionToken,
   setStoreSessionCookie,
   clearStoreSessionCookie,
-  getStoreSession,
 } from "@/lib/server/storeSession";
 import { isSignedAdmin } from "@/lib/server/adminSession";
-import { isOwnPublicUrl, removePublicFiles } from "@/lib/server/storageUrl";
+import { areFreshUploads, isOwnPublicUrl, removePublicFiles } from "@/lib/server/storageUrl";
+import { authorizeStoreEdit, canEditStore } from "@/lib/server/storeAuth";
 import { STORE_CATEGORIES, type StoreAdmin, type StoreCategory } from "@/lib/types/store";
 
 // 서버 액션은 공개 POST 엔드포인트다. 미들웨어는 /admin 페이지 요청만 막고 `auth=true`
@@ -24,22 +24,8 @@ async function isAdminRequest(): Promise<boolean> {
 
 const UNAUTHORIZED = "권한이 없습니다. 관리자 로그인을 다시 해 주세요.";
 
-/** 관리자(서명) · 매장 PIN 세션 · edit_token 중 하나로 이 매장 수정 권한이 있는지. */
-async function canEditStore(storeId: string, token: string | null | undefined): Promise<boolean> {
-  if (!storeId) return false;
-  if (await isAdminRequest()) return true;
-  const session = await getStoreSession();
-  if (session && session.storeId === storeId) return true;
-  if (token && token.length > 0) {
-    const { data } = await serverSupabase
-      .from("stores")
-      .select("edit_token")
-      .eq("id", storeId)
-      .maybeSingle();
-    if (data && (data as { edit_token?: string }).edit_token === token) return true;
-  }
-  return false;
-}
+// 매장 수정 권한(canEditStore · authorizeStoreEdit)은 src/lib/server/storeAuth.ts —
+// 세션은 pin_set_at 대조, edit_token 은 상수 시간 비교(2026-12-09 검토 3번).
 
 // ----- 캐시 무효화 -----
 export async function revalidateStoresCache() {
@@ -95,16 +81,29 @@ function sText(v: unknown, max: number): string | null | undefined {
   return t.length > max ? undefined : t;
 }
 
+/** 외부 링크(네이버 지도 · 이벤트 게시물). https 만, 계정 정보(user:pass@) 없는 주소만 받는다(검토 7번). */
 function sUrl(v: unknown): string | null | undefined {
   const t = sText(v, 500);
   if (t === undefined || t === null) return t;
   try {
     const u = new URL(t);
-    return u.protocol === "https:" || u.protocol === "http:" ? t : undefined;
+    if (u.protocol !== "https:" || u.username || u.password || !u.hostname.includes(".")) return undefined;
+    return t;
   } catch {
     return undefined;
   }
 }
+
+/** 매장 텍스트 칸별 최대 길이 — 등록 · 수정 같은 규칙. */
+const STORE_TEXT_LIMITS: Record<string, number> = {
+  description: 2000,
+  verification_method: 1000,
+  reward_description: 1000,
+  owner_message: 1000,
+  business_hours: 500,
+  contact: 50,
+  instagram: 100,
+};
 
 function sCoord(v: unknown, limit: number): number | null {
   if (typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) > limit) return null;
@@ -122,16 +121,7 @@ export async function registerStore(
     return { success: false, error: "카테고리를 확인해 주세요." };
 
   const texts: Record<string, string | null> = {};
-  const limits: Record<string, number> = {
-    description: 2000,
-    verification_method: 1000,
-    reward_description: 1000,
-    owner_message: 1000,
-    business_hours: 500,
-    contact: 50,
-    instagram: 100,
-  };
-  for (const [k, max] of Object.entries(limits)) {
+  for (const [k, max] of Object.entries(STORE_TEXT_LIMITS)) {
     const v = sText((payload as unknown as Record<string, unknown>)[k], max);
     if (v === undefined) return { success: false, error: "입력값이 너무 길거나 형식이 올바르지 않습니다." };
     texts[k] = v;
@@ -139,7 +129,7 @@ export async function registerStore(
   const naverMapUrl = sUrl(payload.naver_map_url);
   const eventPostUrl = sUrl(payload.event_post_url);
   if (naverMapUrl === undefined || eventPostUrl === undefined)
-    return { success: false, error: "링크 주소를 확인해 주세요." };
+    return { success: false, error: "링크 주소는 https:// 로 시작하는 주소만 넣을 수 있어요." };
 
   const mainAddress = sText(payload.location?.main_address, 200);
   const detailAddress = sText(payload.location?.detail_address, 500);
@@ -157,6 +147,9 @@ export async function registerStore(
   const photoUrls = Array.isArray(payload.photo_urls) ? payload.photo_urls : [];
   if (photoUrls.length > MAX_STORE_PHOTOS || !photoUrls.every((u) => isOwnPublicUrl(u, "storePhotos")))
     return { success: false, error: "추가 사진 주소가 올바르지 않습니다." };
+  // 다른 매장·크루가 이미 쓰는 파일이면 거부(검토 2번).
+  if (!(await areFreshUploads("storePhotos", [payload.main_image_url, logoUrl, logoThumbUrl, ...photoUrls])))
+    return { success: false, error: "사진을 다시 올려 주세요." };
 
   // PIN(선택, 4자리). 약한 PIN 이면 저장하지 않는다(등록은 진행).
   let pinFields: Record<string, unknown> = {};
@@ -355,25 +348,9 @@ export async function getStoreForEdit(
     }
   | { success: false; error: string }
 > {
-  // 1. 세션 또는 토큰 검증
-  const session = await getStoreSession();
-  let authorized = false;
-  if (session && session.storeId === storeId) authorized = true;
-  if (!authorized && token) {
-    const { data } = await serverSupabase
-      .from("stores")
-      .select("edit_token")
-      .eq("id", storeId)
-      .maybeSingle();
-    if (
-      data &&
-      (data as { edit_token?: string }).edit_token === token &&
-      token.length > 0
-    ) {
-      authorized = true;
-    }
-  }
-  if (!authorized) return { success: false, error: "unauthorized" };
+  // 1. 세션 또는 토큰 검증 (관리자 쿠키는 이 경로에서 쓰지 않던 그대로)
+  if (!(await authorizeStoreEdit(storeId, token, { allowAdmin: false })).ok)
+    return { success: false, error: "unauthorized" };
 
   const { data, error } = await serverSupabase
     .from("stores")
@@ -466,45 +443,78 @@ export async function updateStoreByToken(
   }
 ): Promise<{ success: boolean; resetVisibility?: boolean; error?: string }> {
   // 권한 — 어드민 쿠키 우선, 그다음 세션/토큰
-  const isAdmin = await isAdminRequest();
-  let authorized = isAdmin;
-  if (!authorized) {
-    const session = await getStoreSession();
-    if (session && session.storeId === storeId) authorized = true;
-  }
-  if (!authorized && token) {
-    const { data } = await serverSupabase
-      .from("stores")
-      .select("edit_token")
-      .eq("id", storeId)
-      .maybeSingle();
-    if (
-      data &&
-      (data as { edit_token?: string }).edit_token === token &&
-      token.length > 0
+  const auth = await authorizeStoreEdit(storeId, token);
+  if (!auth.ok) return { success: false, error: "unauthorized" };
+  const isAdmin = auth.isAdmin;
+
+  // 입력 검증 — 등록(registerStore)과 같은 규칙(2026-12-09 검토 1·7번).
+  // 기존 값과 같은 칸은 검사하지 않는다(예전 http 링크 등이 있어도 다른 칸 저장은 되게).
+  const { data: curRow, error: curErr } = await serverSupabase
+    .from("stores")
+    .select(
+      "name, category, description, verification_method, reward_description, owner_message, business_hours, contact, instagram, naver_map_url, event_post_url"
     )
-      authorized = true;
+    .eq("id", storeId)
+    .maybeSingle();
+  if (curErr || !curRow) return { success: false, error: "매장을 찾을 수 없습니다." };
+  const cur = curRow as Record<string, string | null>;
+  const p = (patch ?? {}) as Record<string, unknown>;
+
+  const colPatch: Record<string, unknown> = {};
+  if (p.name !== undefined && p.name !== cur.name) {
+    const v = sText(p.name, 100);
+    if (!v) return { success: false, error: "가게 이름을 확인해 주세요." };
+    colPatch.name = v;
   }
-  if (!authorized) return { success: false, error: "unauthorized" };
+  if (p.category !== undefined && p.category !== cur.category) {
+    if (!(STORE_CATEGORIES as readonly string[]).includes(p.category as string))
+      return { success: false, error: "카테고리를 확인해 주세요." };
+    colPatch.category = p.category;
+  }
+  for (const [k, max] of Object.entries(STORE_TEXT_LIMITS)) {
+    if (p[k] === undefined || p[k] === cur[k]) continue;
+    const v = sText(p[k], max);
+    if (v === undefined) return { success: false, error: "입력값이 너무 길거나 형식이 올바르지 않습니다." };
+    colPatch[k] = v;
+  }
+  for (const k of ["naver_map_url", "event_post_url"] as const) {
+    if (p[k] === undefined || p[k] === cur[k]) continue;
+    const v = sUrl(p[k]);
+    if (v === undefined)
+      return { success: false, error: "링크 주소는 https:// 로 시작하는 주소만 넣을 수 있어요." };
+    colPatch[k] = v;
+  }
+
+  let location: { main_address: string; detail_address: string | null; latitude: number; longitude: number } | null =
+    null;
+  if (patch?.location !== undefined) {
+    const mainAddress = sText(patch.location?.main_address, 200);
+    const detailAddress = sText(patch.location?.detail_address, 500);
+    const latitude = sCoord(patch.location?.latitude, 90);
+    const longitude = sCoord(patch.location?.longitude, 180);
+    if (!mainAddress || detailAddress === undefined || !latitude || !longitude)
+      return { success: false, error: "매장 위치를 확인해 주세요." };
+    location = { main_address: mainAddress, detail_address: detailAddress, latitude, longitude };
+  }
 
   // 좌표/주소 변경 감지 → is_visible=false 재트리거 (어드민은 권위자이므로 skip)
   let resetVisibility = false;
-  if (!isAdmin && patch.location) {
-    const { data: cur } = await serverSupabase
+  if (!isAdmin && location) {
+    const { data: curLoc } = await serverSupabase
       .from("store_locations")
       .select("main_address, latitude, longitude")
       .eq("store_id", storeId)
       .maybeSingle();
-    if (cur) {
-      const old = cur as {
+    if (curLoc) {
+      const old = curLoc as {
         main_address: string;
         latitude: number;
         longitude: number;
       };
       if (
-        old.main_address !== patch.location.main_address ||
-        old.latitude !== patch.location.latitude ||
-        old.longitude !== patch.location.longitude
+        old.main_address !== location.main_address ||
+        Number(old.latitude) !== location.latitude ||
+        Number(old.longitude) !== location.longitude
       ) {
         resetVisibility = true;
       }
@@ -512,41 +522,32 @@ export async function updateStoreByToken(
   }
 
   // stores 컬럼 패치 + (필요 시) is_visible=false
-  const colPatch: Record<string, unknown> = {};
-  for (const k of [
-    "name",
-    "category",
-    "description",
-    "verification_method",
-    "reward_description",
-    "owner_message",
-    "business_hours",
-    "contact",
-    "instagram",
-    "naver_map_url",
-    "event_post_url",
-  ] as const) {
-    if (patch[k] !== undefined) colPatch[k] = patch[k];
-  }
   if (resetVisibility) colPatch.is_visible = false;
   if (Object.keys(colPatch).length > 0) {
     const { error } = await serverSupabase
       .from("stores")
       .update(colPatch)
       .eq("id", storeId);
-    if (error) return { success: false, error: error.message };
+    if (error) {
+      console.error("[store] update failed:", error);
+      return {
+        success: false,
+        error:
+          error.code === "23505"
+            ? "이미 등록된 매장 이름 또는 인스타그램입니다."
+            : "저장에 실패했습니다. 잠시 후 다시 시도해 주세요.",
+      };
+    }
   }
-  if (patch.location) {
+  if (location) {
     const { error } = await serverSupabase
       .from("store_locations")
-      .update({
-        main_address: patch.location.main_address,
-        detail_address: patch.location.detail_address ?? null,
-        latitude: patch.location.latitude,
-        longitude: patch.location.longitude,
-      })
+      .update(location)
       .eq("store_id", storeId);
-    if (error) return { success: false, error: error.message };
+    if (error) {
+      console.error("[store] location update failed:", error);
+      return { success: false, error: "위치 저장에 실패했습니다. 잠시 후 다시 시도해 주세요." };
+    }
   }
 
   await revalidateStoresCache();
@@ -630,6 +631,18 @@ export async function updateStoreImages(
     store_photos: { photo_url: string; display_order: number }[] | null;
   };
   const prevPhotos = prev.store_photos ?? [];
+
+  // 새로 받는 파일이 이미 다른 행이 쓰는 파일이면 거부(검토 2번).
+  const incoming = [
+    patch.main_image_url && patch.main_image_url !== prev.main_image_url ? patch.main_image_url : null,
+    patch.logo && patch.logo.url !== prev.logo_url ? patch.logo.url : null,
+    patch.logo && patch.logo.thumb_url && patch.logo.thumb_url !== prev.logo_thumb_url
+      ? patch.logo.thumb_url
+      : null,
+    ...newPhotos,
+  ];
+  if (!(await areFreshUploads("storePhotos", incoming)))
+    return { success: false, error: "사진을 다시 올려 주세요." };
 
   const colPatch: Record<string, unknown> = {};
   const filesToRemove: Array<string | null> = [];
@@ -873,24 +886,9 @@ export async function setStorePin(
   if (!/^\d{4}$/.test(pin))
     return { success: false, error: "PIN은 4자리 숫자입니다." };
 
-  // 권한
-  const session = await getStoreSession();
-  let authorized = false;
-  if (session && session.storeId === storeId) authorized = true;
-  if (!authorized && token) {
-    const { data } = await serverSupabase
-      .from("stores")
-      .select("edit_token")
-      .eq("id", storeId)
-      .maybeSingle();
-    if (
-      data &&
-      (data as { edit_token?: string }).edit_token === token &&
-      token.length > 0
-    )
-      authorized = true;
-  }
-  if (!authorized) return { success: false, error: "unauthorized" };
+  // 권한 (사장님 세션 · edit_token — 관리자 쿠키로는 PIN 을 정하지 않는 그대로)
+  if (!(await authorizeStoreEdit(storeId, token, { allowAdmin: false })).ok)
+    return { success: false, error: "unauthorized" };
 
   const { isWeakPin, hashPin } = await import("@/lib/server/pin");
   if (isWeakPin(pin))
