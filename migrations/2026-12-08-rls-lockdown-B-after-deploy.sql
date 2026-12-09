@@ -46,6 +46,10 @@
 --   3. 이 파일(B). 멱등이라 두 번 실행해도 된다.
 --   4. 아래 확인 쿼리 + runhouse.club 지도/크루 상세/매장 상세 열어 보기 + custom 크루 검색.
 --
+-- ⚠️ 테이블 단위 REVOKE 는 열 GRANT 까지 지운다 → B 를 다시 실행하거나 롤백했다면, stores 에 새 공개 열
+--    GRANT 를 하는 뒤 마이그레이션(예: 2026-12-07 store-offers)도 다시 실행한다.
+--    request_throttle · throttle_hit(A)은 이 파일이 건드리지 않는다.
+--
 -- 영향: 옛 번들(캐시된 PWA·열린 탭)에서의 크루/매장 등록·관리자 수정은 B 이후 실패한다
 --       (실패하며 닫히는 쪽 — 데이터는 안전). 새로고침하면 새 코드로 된다.
 --
@@ -210,30 +214,85 @@ notify pgrst, 'reload schema';
 -- (6) 개수 — 공개 크루 수가 지도와 같은지(값이 아니라 개수만):
 -- set local role anon; select count(*) from public.crews; reset role;
 -- =====================================================================
--- ROLLBACK (구멍을 다시 연다 — 배포 실패로 지도가 안 뜰 때 같은 긴급 상황에서만):
---   BEGIN;
---   ALTER TABLE public.crews DISABLE ROW LEVEL SECURITY;
---   ALTER TABLE public.crew_locations DISABLE ROW LEVEL SECURITY;
---   ALTER TABLE public.crew_age_ranges DISABLE ROW LEVEL SECURITY;
---   ALTER TABLE public.crew_activity_days DISABLE ROW LEVEL SECURITY;
---   ALTER TABLE public.crew_activity_locations DISABLE ROW LEVEL SECURITY;
---   ALTER TABLE public.crew_join_methods DISABLE ROW LEVEL SECURITY;
---   ALTER TABLE public.crew_photos DISABLE ROW LEVEL SECURITY;
---   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.crews, public.crew_locations,
---     public.crew_age_ranges, public.crew_activity_days, public.crew_activity_locations,
---     public.crew_join_methods, public.crew_photos,
---     public.stores, public.store_locations, public.store_photos TO anon, authenticated;
---   DROP POLICY IF EXISTS "stores select public" ON public.stores;
---   CREATE POLICY "stores select public" ON public.stores FOR SELECT TO anon, authenticated USING (true);
---   DROP POLICY IF EXISTS "store_locations select public" ON public.store_locations;
---   CREATE POLICY "store_locations select public" ON public.store_locations FOR SELECT TO anon, authenticated USING (true);
---   DROP POLICY IF EXISTS "store_photos select public" ON public.store_photos;
---   CREATE POLICY "store_photos select public" ON public.store_photos FOR SELECT TO anon, authenticated USING (true);
---   CREATE POLICY "stores insert public" ON public.stores FOR INSERT TO anon, authenticated WITH CHECK (true);
---   CREATE POLICY "stores update public" ON public.stores FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
---   CREATE POLICY "stores delete public" ON public.stores FOR DELETE TO anon, authenticated USING (true);
---   (store_locations · store_photos 도 같은 이름 규칙으로 insert/update/delete 정책 재생성)
---   COMMIT;
---   notify pgrst, 'reload schema';
+-- ROLLBACK — "A 직후 상태"로 되돌린다 (배포 실패로 지도가 안 뜰 때 같은 긴급 상황에서만).
+--   2026-12-09 검토 6번: 예전 롤백은 stores 에 테이블 단위 SELECT 를 되돌려 pin_hash 가 다시
+--   열렸다. 이제 A 와 같은 열 단위 GRANT 로 되돌린다 — 옛 코드(main)는 그대로 동작하고,
+--   stores 민감 열은 계속 못 읽고, crews · stores 민감 열은 계속 못 고친다.
+--   (A 상태라 crews 는 select("*") 때문에 테이블 SELECT 가 필요하다 — crews 민감 열 "읽기"는 다시 열린다)
+--   아래 ROLLBACK-BEGIN ~ ROLLBACK-END 사이 줄에서 맨 앞 "-- " 를 지우고 실행한다.
+--   롤백 뒤 2026-12-07(store-offers) 등 stores 에 열 GRANT 를 하는 마이그레이션을 했다면 그것도 다시 실행한다.
+-- ROLLBACK-BEGIN
+-- BEGIN;
+-- ALTER TABLE public.crews                   DISABLE ROW LEVEL SECURITY;
+-- ALTER TABLE public.crew_locations          DISABLE ROW LEVEL SECURITY;
+-- ALTER TABLE public.crew_age_ranges         DISABLE ROW LEVEL SECURITY;
+-- ALTER TABLE public.crew_activity_days      DISABLE ROW LEVEL SECURITY;
+-- ALTER TABLE public.crew_activity_locations DISABLE ROW LEVEL SECURITY;
+-- ALTER TABLE public.crew_join_methods       DISABLE ROW LEVEL SECURITY;
+-- ALTER TABLE public.crew_photos             DISABLE ROW LEVEL SECURITY;
+-- DROP POLICY IF EXISTS "crews select public"                   ON public.crews;
+-- DROP POLICY IF EXISTS "crew_locations select public"          ON public.crew_locations;
+-- DROP POLICY IF EXISTS "crew_age_ranges select public"         ON public.crew_age_ranges;
+-- DROP POLICY IF EXISTS "crew_activity_days select public"      ON public.crew_activity_days;
+-- DROP POLICY IF EXISTS "crew_activity_locations select public" ON public.crew_activity_locations;
+-- DROP POLICY IF EXISTS "crew_join_methods select public"       ON public.crew_join_methods;
+-- DROP POLICY IF EXISTS "crew_photos select public"             ON public.crew_photos;
+-- DROP POLICY IF EXISTS "stores select public"          ON public.stores;
+-- DROP POLICY IF EXISTS "store_locations select public" ON public.store_locations;
+-- DROP POLICY IF EXISTS "store_photos select public"    ON public.store_photos;
+-- CREATE POLICY "stores select public"          ON public.stores          FOR SELECT TO anon, authenticated USING (true);
+-- CREATE POLICY "store_locations select public" ON public.store_locations FOR SELECT TO anon, authenticated USING (true);
+-- CREATE POLICY "store_photos select public"    ON public.store_photos    FOR SELECT TO anon, authenticated USING (true);
+-- DROP POLICY IF EXISTS "stores insert public"          ON public.stores;
+-- DROP POLICY IF EXISTS "stores update public"          ON public.stores;
+-- DROP POLICY IF EXISTS "stores delete public"          ON public.stores;
+-- DROP POLICY IF EXISTS "store_locations insert public" ON public.store_locations;
+-- DROP POLICY IF EXISTS "store_locations update public" ON public.store_locations;
+-- DROP POLICY IF EXISTS "store_locations delete public" ON public.store_locations;
+-- DROP POLICY IF EXISTS "store_photos insert public"    ON public.store_photos;
+-- DROP POLICY IF EXISTS "store_photos update public"    ON public.store_photos;
+-- DROP POLICY IF EXISTS "store_photos delete public"    ON public.store_photos;
+-- CREATE POLICY "stores insert public"          ON public.stores          FOR INSERT TO anon, authenticated WITH CHECK (NOT is_visible);
+-- CREATE POLICY "stores update public"          ON public.stores          FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+-- CREATE POLICY "stores delete public"          ON public.stores          FOR DELETE TO anon, authenticated USING (true);
+-- CREATE POLICY "store_locations insert public" ON public.store_locations FOR INSERT TO anon, authenticated WITH CHECK (true);
+-- CREATE POLICY "store_locations update public" ON public.store_locations FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+-- CREATE POLICY "store_locations delete public" ON public.store_locations FOR DELETE TO anon, authenticated USING (true);
+-- CREATE POLICY "store_photos insert public"    ON public.store_photos    FOR INSERT TO anon, authenticated WITH CHECK (true);
+-- CREATE POLICY "store_photos update public"    ON public.store_photos    FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+-- CREATE POLICY "store_photos delete public"    ON public.store_photos    FOR DELETE TO anon, authenticated USING (true);
+-- -- 자식 표: 민감 열 없음 → 테이블 단위 SELECT/INSERT/UPDATE/DELETE (A 상태)
+-- GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+--   public.crew_locations, public.crew_age_ranges, public.crew_activity_days,
+--   public.crew_activity_locations, public.crew_join_methods, public.crew_photos,
+--   public.store_locations, public.store_photos
+-- TO anon, authenticated;
+-- -- crews: SELECT · DELETE 는 테이블 단위(옛 코드 select("*")), 쓰기는 A 와 같은 열만
+-- GRANT SELECT, DELETE ON TABLE public.crews TO anon, authenticated;
+-- GRANT INSERT (name, description, instagram, logo_image_url, logo_thumb_url, founded_date)
+--   ON public.crews TO anon, authenticated;
+-- GRANT UPDATE (name, description, instagram, founded_date, logo_image_url, logo_thumb_url, is_visible)
+--   ON public.crews TO anon, authenticated;
+-- -- stores: SELECT 는 공개 열만(pin_hash · edit_token 제외), 쓰기도 A 와 같은 열만
+-- GRANT DELETE ON TABLE public.stores TO anon, authenticated;
+-- GRANT SELECT (
+--   id, name, category, description, verification_method, reward_description,
+--   owner_message, business_hours, contact, instagram, naver_map_url,
+--   event_post_url, main_image_url, is_visible, created_at, updated_at,
+--   logo_url, logo_thumb_url
+-- ) ON public.stores TO anon, authenticated;
+-- GRANT INSERT (
+--   name, category, description, verification_method, reward_description, owner_message,
+--   business_hours, contact, instagram, naver_map_url, event_post_url, is_visible
+-- ) ON public.stores TO anon, authenticated;
+-- GRANT UPDATE (
+--   name, category, description, verification_method, reward_description, owner_message,
+--   business_hours, contact, instagram, naver_map_url, event_post_url,
+--   main_image_url, logo_url, logo_thumb_url
+-- ) ON public.stores TO anon, authenticated;
+-- COMMIT;
+-- notify pgrst, 'reload schema';
+-- ROLLBACK-END
 --   ※ crew_accounts · crew_edit_requests 는 롤백하지 않는다(아무도 안 씀).
+--   ※ 롤백 확인: A 확인 쿼리(민감 열 SELECT · INSERT · UPDATE 0행)가 그대로 통과해야 한다.
 -- =====================================================================
