@@ -2,7 +2,6 @@
 "use server";
 
 import crypto from "crypto";
-import { cookies } from "next/headers";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { serverSupabase } from "@/lib/server/supabase";
 import { STORES_CACHE_TAG } from "@/lib/server/stores";
@@ -12,12 +11,34 @@ import {
   clearStoreSessionCookie,
   getStoreSession,
 } from "@/lib/server/storeSession";
+import { isSignedAdmin } from "@/lib/server/adminSession";
+import { isOwnPublicUrl, removePublicFiles } from "@/lib/server/storageUrl";
+import { STORE_CATEGORIES, type StoreAdmin, type StoreCategory } from "@/lib/types/store";
 
-// 어드민 미들웨어(/admin/**)는 auth=true 쿠키로 가드한다. 매장 서버 액션이
-// 어드민 페이지에서 호출될 때 토큰/세션 검증을 우회하기 위한 헬퍼.
+// 서버 액션은 공개 POST 엔드포인트다. 미들웨어는 /admin 페이지 요청만 막고 `auth=true`
+// 쿠키는 서명이 없어 누구나 만들 수 있으므로, 관리자 권한은 서명 쿠키(admin_sig)까지
+// 확인하는 isSignedAdmin() 으로만 판단한다 (2026-12-08 RLS 잠금).
 async function isAdminRequest(): Promise<boolean> {
-  const jar = await cookies();
-  return jar.get("auth")?.value === "true";
+  return isSignedAdmin();
+}
+
+const UNAUTHORIZED = "권한이 없습니다. 관리자 로그인을 다시 해 주세요.";
+
+/** 관리자(서명) · 매장 PIN 세션 · edit_token 중 하나로 이 매장 수정 권한이 있는지. */
+async function canEditStore(storeId: string, token: string | null | undefined): Promise<boolean> {
+  if (!storeId) return false;
+  if (await isAdminRequest()) return true;
+  const session = await getStoreSession();
+  if (session && session.storeId === storeId) return true;
+  if (token && token.length > 0) {
+    const { data } = await serverSupabase
+      .from("stores")
+      .select("edit_token")
+      .eq("id", storeId)
+      .maybeSingle();
+    if (data && (data as { edit_token?: string }).edit_token === token) return true;
+  }
+  return false;
 }
 
 // ----- 캐시 무효화 -----
@@ -29,8 +50,206 @@ export async function revalidateStoresCache() {
   revalidatePath("/sitemap.xml");
 }
 
-// ----- 등록 알림 + is_visible=false 강제 + PIN 해싱 + Discord -----
-export async function notifyStoreRegistration(
+// ----- 매장 등록 (2026-12-08 RLS 잠금) -----
+//
+// 예전에는 브라우저(anon 키)가 stores·store_locations·store_photos 에 직접 insert 하고,
+// 끝난 뒤 `notifyStoreRegistration(id, pin)` 서버 액션으로 is_visible=false·PIN 을 덮어썼다.
+// 그 액션은 아무 매장 id 나 받아 PIN 을 덮어쓸 수 있는 공개 엔드포인트였다.
+// 이제 브라우저는 이미지만 Storage(storePhotos)에 올리고, 표 쓰기는 이 액션 한 번에서
+// service role 로 한다. PIN 해싱도 같은 요청에서 방금 만든 행에만 한다.
+
+export interface RegisterStorePayload {
+  name: string;
+  category: StoreCategory;
+  description?: string;
+  verification_method?: string;
+  reward_description?: string;
+  owner_message?: string;
+  business_hours?: string;
+  contact?: string;
+  instagram?: string;
+  naver_map_url?: string;
+  event_post_url?: string;
+  location: {
+    main_address: string;
+    detail_address?: string;
+    latitude: number;
+    longitude: number;
+  };
+  /** storePhotos 버킷 공개 URL (필수) */
+  main_image_url: string;
+  logo_url?: string;
+  logo_thumb_url?: string | null;
+  /** storePhotos 버킷 공개 URL (최대 6장) */
+  photo_urls?: string[];
+}
+
+const MAX_STORE_PHOTOS = 6;
+const MAX_STORE_PHOTOS_TOTAL = 12;
+
+function sText(v: unknown, max: number): string | null | undefined {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "string") return undefined;
+  const t = v.trim();
+  if (t.length === 0) return null;
+  return t.length > max ? undefined : t;
+}
+
+function sUrl(v: unknown): string | null | undefined {
+  const t = sText(v, 500);
+  if (t === undefined || t === null) return t;
+  try {
+    const u = new URL(t);
+    return u.protocol === "https:" || u.protocol === "http:" ? t : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sCoord(v: unknown, limit: number): number | null {
+  if (typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) > limit) return null;
+  return Math.round(v * 1e8) / 1e8;
+}
+
+export async function registerStore(
+  payload: RegisterStorePayload,
+  options?: { pin?: string }
+): Promise<{ success: true; id: string } | { success: false; error: string }> {
+  // 1. 검증
+  const name = sText(payload?.name, 100);
+  if (!name) return { success: false, error: "가게 이름을 확인해 주세요." };
+  if (!(STORE_CATEGORIES as readonly string[]).includes(payload.category))
+    return { success: false, error: "카테고리를 확인해 주세요." };
+
+  const texts: Record<string, string | null> = {};
+  const limits: Record<string, number> = {
+    description: 2000,
+    verification_method: 1000,
+    reward_description: 1000,
+    owner_message: 1000,
+    business_hours: 500,
+    contact: 50,
+    instagram: 100,
+  };
+  for (const [k, max] of Object.entries(limits)) {
+    const v = sText((payload as unknown as Record<string, unknown>)[k], max);
+    if (v === undefined) return { success: false, error: "입력값이 너무 길거나 형식이 올바르지 않습니다." };
+    texts[k] = v;
+  }
+  const naverMapUrl = sUrl(payload.naver_map_url);
+  const eventPostUrl = sUrl(payload.event_post_url);
+  if (naverMapUrl === undefined || eventPostUrl === undefined)
+    return { success: false, error: "링크 주소를 확인해 주세요." };
+
+  const mainAddress = sText(payload.location?.main_address, 200);
+  const detailAddress = sText(payload.location?.detail_address, 500);
+  const latitude = sCoord(payload.location?.latitude, 90);
+  const longitude = sCoord(payload.location?.longitude, 180);
+  if (!mainAddress || detailAddress === undefined || !latitude || !longitude)
+    return { success: false, error: "매장 위치를 확인해 주세요." };
+
+  if (!isOwnPublicUrl(payload.main_image_url, "storePhotos"))
+    return { success: false, error: "대표 사진은 필수입니다." };
+  const logoUrl = payload.logo_url || null;
+  const logoThumbUrl = payload.logo_thumb_url || null;
+  if ((logoUrl && !isOwnPublicUrl(logoUrl, "storePhotos")) || (logoThumbUrl && !isOwnPublicUrl(logoThumbUrl, "storePhotos")))
+    return { success: false, error: "로고 이미지 주소가 올바르지 않습니다." };
+  const photoUrls = Array.isArray(payload.photo_urls) ? payload.photo_urls : [];
+  if (photoUrls.length > MAX_STORE_PHOTOS || !photoUrls.every((u) => isOwnPublicUrl(u, "storePhotos")))
+    return { success: false, error: "추가 사진 주소가 올바르지 않습니다." };
+
+  // PIN(선택, 4자리). 약한 PIN 이면 저장하지 않는다(등록은 진행).
+  let pinFields: Record<string, unknown> = {};
+  if (options?.pin && /^\d{4}$/.test(options.pin)) {
+    try {
+      const { isWeakPin, hashPin } = await import("@/lib/server/pin");
+      if (!isWeakPin(options.pin)) {
+        pinFields = {
+          pin_hash: await hashPin(options.pin),
+          pin_set_at: new Date().toISOString(),
+          failed_pin_attempts: 0,
+          pin_locked_until: null,
+        };
+      } else {
+        console.warn("[store] weak PIN; skip save");
+      }
+    } catch (e) {
+      console.error("[store] PIN hash failed:", e);
+    }
+  }
+
+  // 2. stores insert — 승인 대기: is_visible=false 를 insert 값으로 넣는다.
+  const { data: created, error } = await serverSupabase
+    .from("stores")
+    .insert({
+      name,
+      category: payload.category,
+      ...texts,
+      naver_map_url: naverMapUrl,
+      event_post_url: eventPostUrl,
+      main_image_url: payload.main_image_url,
+      logo_url: logoUrl,
+      logo_thumb_url: logoThumbUrl,
+      is_visible: false,
+      ...pinFields,
+    })
+    .select("id, edit_token")
+    .single();
+  if (error || !created) {
+    console.error("[store] insert failed:", error);
+    return {
+      success: false,
+      error:
+        error?.code === "23505"
+          ? "이미 등록된 매장 이름 또는 인스타그램입니다."
+          : "매장 등록에 실패했습니다. 잠시 후 다시 시도해 주세요.",
+    };
+  }
+  const storeId = (created as { id: string }).id;
+  const editToken = (created as { edit_token?: string }).edit_token ?? null;
+
+  // 3. 위치(1:1) + 추가 사진. 실패하면 stores 행을 지워 되돌린다(자식은 CASCADE).
+  const { error: locErr } = await serverSupabase.from("store_locations").insert({
+    store_id: storeId,
+    main_address: mainAddress,
+    detail_address: detailAddress,
+    latitude,
+    longitude,
+  });
+  const { error: phErr } =
+    !locErr && photoUrls.length > 0
+      ? await serverSupabase.from("store_photos").insert(
+          photoUrls.map((u, i) => ({ store_id: storeId, photo_url: u, display_order: i }))
+        )
+      : { error: null };
+  if (locErr || phErr) {
+    console.error("[store] child insert failed:", locErr ?? phErr);
+    await serverSupabase.from("stores").delete().eq("id", storeId);
+    return { success: false, error: "매장 등록에 실패했습니다. 잠시 후 다시 시도해 주세요." };
+  }
+
+  revalidateTag(STORES_CACHE_TAG);
+
+  // 4. Discord — 실패해도 등록은 성공(로그만).
+  await sendStoreRegistrationNotice(
+    {
+      id: storeId,
+      name,
+      category: payload.category,
+      mainAddress,
+      lat: latitude,
+      lng: longitude,
+      description: texts.description,
+      instagram: texts.instagram,
+    },
+    editToken
+  ).catch((e) => console.error("[store] discord notify failed:", e));
+
+  return { success: true, id: storeId };
+}
+
+// ----- 등록 알림 (내부 전용 — export 하지 않는다) -----
+async function sendStoreRegistrationNotice(
   store: {
     id: string;
     name: string;
@@ -41,48 +260,8 @@ export async function notifyStoreRegistration(
     description?: string | null;
     instagram?: string | null;
   },
-  options?: { pin?: string }
-): Promise<{ success: boolean; error?: string }> {
-  // 1. is_visible=false 강제 + edit_token 회수
-  let editToken: string | null = null;
-  try {
-    const { data, error } = await serverSupabase
-      .from("stores")
-      .update({ is_visible: false })
-      .eq("id", store.id)
-      .select("edit_token")
-      .single();
-    if (error) console.error("[store] mark is_visible=false failed:", error);
-    editToken = (data as { edit_token?: string } | null)?.edit_token ?? null;
-    revalidateTag(STORES_CACHE_TAG);
-  } catch (e) {
-    console.error("[store] unexpected is_visible=false err:", e);
-  }
-
-  // 2. PIN 해싱 (선택)
-  if (options?.pin && /^\d{4}$/.test(options.pin)) {
-    try {
-      const { isWeakPin, hashPin } = await import("@/lib/server/pin");
-      if (!isWeakPin(options.pin)) {
-        const hash = await hashPin(options.pin);
-        await serverSupabase
-          .from("stores")
-          .update({
-            pin_hash: hash,
-            pin_set_at: new Date().toISOString(),
-            failed_pin_attempts: 0,
-            pin_locked_until: null,
-          })
-          .eq("id", store.id);
-      } else {
-        console.warn("[store] weak PIN; skip save");
-      }
-    } catch (e) {
-      console.error("[store] PIN hash failed:", e);
-    }
-  }
-
-  // 3. Discord (fire-and-forget)
+  editToken: string | null
+): Promise<void> {
   const webhookUrl =
     process.env.DISCORD_STORE_WEBHOOK_URL ||
     process.env.DISCORD_REGISTRATION_WEBHOOK_URL;
@@ -90,7 +269,7 @@ export async function notifyStoreRegistration(
     console.warn(
       "[store] DISCORD_STORE_WEBHOOK_URL/DISCORD_REGISTRATION_WEBHOOK_URL not set"
     );
-    return { success: false, error: "webhook URL not configured" };
+    return;
   }
 
   const base =
@@ -137,10 +316,8 @@ export async function notifyStoreRegistration(
         ],
       }),
     });
-    return { success: true };
   } catch (e) {
     console.error("[store] discord webhook failed:", e);
-    return { success: false, error: "webhook delivery failed" };
   }
 }
 
@@ -407,14 +584,154 @@ async function notifyStoreEdit(storeId: string, resetVisibility: boolean) {
   }
 }
 
+// ----- 사진 수정 (사장님 세션 · edit_token · 관리자) -----
+//
+// 예전에는 브라우저 storeService.updateStore 가 anon 키로 stores·store_photos 를 직접 고쳤다.
+// 이제 브라우저는 새 파일만 Storage 에 올리고, 표 수정과 옛 파일 삭제는 여기서 한다.
+export interface StoreImagesPatch {
+  /** 새 대표 사진 URL. null = 삭제, undefined = 그대로 */
+  main_image_url?: string | null;
+  /** 새 로고. null = 삭제, undefined = 그대로 */
+  logo?: { url: string; thumb_url: string | null } | null;
+  removed_photo_urls?: string[];
+  new_photo_urls?: string[];
+}
+
+export async function updateStoreImages(
+  storeId: string,
+  token: string | null,
+  patch: StoreImagesPatch
+): Promise<{ success: boolean; error?: string }> {
+  if (!(await canEditStore(storeId, token))) return { success: false, error: "unauthorized" };
+
+  const newPhotos = Array.isArray(patch?.new_photo_urls) ? patch.new_photo_urls : [];
+  const removed = Array.isArray(patch?.removed_photo_urls) ? patch.removed_photo_urls : [];
+  if (patch.main_image_url && !isOwnPublicUrl(patch.main_image_url, "storePhotos"))
+    return { success: false, error: "대표 사진 주소가 올바르지 않습니다." };
+  if (
+    patch.logo &&
+    (!isOwnPublicUrl(patch.logo.url, "storePhotos") ||
+      (patch.logo.thumb_url && !isOwnPublicUrl(patch.logo.thumb_url, "storePhotos")))
+  )
+    return { success: false, error: "로고 이미지 주소가 올바르지 않습니다." };
+  if (newPhotos.length > MAX_STORE_PHOTOS_TOTAL || !newPhotos.every((u) => isOwnPublicUrl(u, "storePhotos")))
+    return { success: false, error: "추가 사진 주소가 올바르지 않습니다." };
+
+  const { data: cur, error: curErr } = await serverSupabase
+    .from("stores")
+    .select("main_image_url, logo_url, logo_thumb_url, store_photos ( photo_url, display_order )")
+    .eq("id", storeId)
+    .maybeSingle();
+  if (curErr || !cur) return { success: false, error: "매장을 찾을 수 없습니다." };
+  const prev = cur as {
+    main_image_url: string | null;
+    logo_url: string | null;
+    logo_thumb_url: string | null;
+    store_photos: { photo_url: string; display_order: number }[] | null;
+  };
+  const prevPhotos = prev.store_photos ?? [];
+
+  const colPatch: Record<string, unknown> = {};
+  const filesToRemove: Array<string | null> = [];
+  if (patch.main_image_url !== undefined) {
+    colPatch.main_image_url = patch.main_image_url;
+    if (prev.main_image_url && prev.main_image_url !== patch.main_image_url)
+      filesToRemove.push(prev.main_image_url);
+  }
+  if (patch.logo !== undefined) {
+    colPatch.logo_url = patch.logo?.url ?? null;
+    colPatch.logo_thumb_url = patch.logo?.thumb_url ?? null;
+    filesToRemove.push(prev.logo_url, prev.logo_thumb_url);
+  }
+  if (Object.keys(colPatch).length > 0) {
+    const { error } = await serverSupabase.from("stores").update(colPatch).eq("id", storeId);
+    if (error) return { success: false, error: error.message };
+  }
+
+  // 지울 사진은 이 매장에 실제로 있는 URL 만 대상으로 한다.
+  const removable = removed.filter((u) => prevPhotos.some((p) => p.photo_url === u));
+  if (removable.length > 0) {
+    const { error } = await serverSupabase
+      .from("store_photos")
+      .delete()
+      .in("photo_url", removable)
+      .eq("store_id", storeId);
+    if (error) return { success: false, error: error.message };
+    filesToRemove.push(...removable);
+  }
+
+  if (newPhotos.length > 0) {
+    const remaining = prevPhotos.length - removable.length;
+    if (remaining + newPhotos.length > MAX_STORE_PHOTOS_TOTAL)
+      return { success: false, error: `추가 사진은 최대 ${MAX_STORE_PHOTOS_TOTAL}장까지 올릴 수 있습니다.` };
+    const base = prevPhotos.reduce((m, p) => Math.max(m, p.display_order), -1) + 1;
+    const { error } = await serverSupabase.from("store_photos").insert(
+      newPhotos.map((u, i) => ({ store_id: storeId, photo_url: u, display_order: base + i }))
+    );
+    if (error) return { success: false, error: error.message };
+  }
+
+  await removePublicFiles("storePhotos", filesToRemove);
+  await revalidateStoresCache();
+  return { success: true };
+}
+
+// ----- 어드민: 목록 (숨김 포함) -----
+// RLS 잠금 뒤 anon 은 공개(is_visible) 매장만 읽을 수 있어 서버로 옮겼다.
+export async function listStoresAdmin(): Promise<
+  { ok: true; stores: StoreAdmin[] } | { ok: false; error: string }
+> {
+  if (!(await isAdminRequest())) return { ok: false, error: UNAUTHORIZED };
+  const { data, error } = await serverSupabase
+    .from("stores")
+    .select(
+      `
+      id, name, category, description, verification_method,
+      reward_description, owner_message, business_hours, contact,
+      instagram, naver_map_url, event_post_url, main_image_url,
+      logo_url, logo_thumb_url, is_visible, created_at,
+      store_locations ( main_address, detail_address, latitude, longitude ),
+      store_photos ( photo_url, display_order )
+      `
+    )
+    .order("created_at", { ascending: false });
+  if (error) return { ok: false, error: error.message };
+
+  type Row = Omit<StoreAdmin, "location" | "photos"> & {
+    store_locations: Array<{ main_address: string; detail_address?: string; latitude: number; longitude: number }>;
+    store_photos?: Array<{ photo_url: string; display_order: number }>;
+  };
+  const stores = ((data ?? []) as unknown as Row[]).map((r) => {
+    const loc = r.store_locations?.[0];
+    const { store_locations: _l, store_photos: _p, ...rest } = r;
+    void _l;
+    void _p;
+    return {
+      ...rest,
+      location: {
+        lat: loc?.latitude ?? 0,
+        lng: loc?.longitude ?? 0,
+        address: loc?.detail_address || loc?.main_address || "",
+        main_address: loc?.main_address ?? "",
+      },
+      photos: (r.store_photos ?? [])
+        .slice()
+        .sort((a, b) => a.display_order - b.display_order)
+        .map((p) => p.photo_url),
+    } as StoreAdmin;
+  });
+  return { ok: true, stores };
+}
+
 // ----- 어드민: 가시성 토글 -----
 export async function updateStoreVisibility(
   storeId: string,
   isVisible: boolean
 ): Promise<{ success: boolean; error?: string }> {
+  if (!(await isAdminRequest())) return { success: false, error: UNAUTHORIZED };
   const { error } = await serverSupabase
     .from("stores")
-    .update({ is_visible: isVisible })
+    .update({ is_visible: !!isVisible })
     .eq("id", storeId);
   if (error) return { success: false, error: error.message };
   await revalidateStoresCache();
@@ -425,6 +742,7 @@ export async function updateStoreVisibility(
 export async function rotateStoreEditToken(
   storeId: string
 ): Promise<{ success: boolean; token?: string; error?: string }> {
+  if (!(await isAdminRequest())) return { success: false, error: UNAUTHORIZED };
   const newToken = crypto.randomUUID();
   const { error } = await serverSupabase
     .from("stores")
@@ -438,6 +756,7 @@ export async function rotateStoreEditToken(
 export async function clearStorePinAdmin(
   storeId: string
 ): Promise<{ success: boolean; error?: string }> {
+  if (!(await isAdminRequest())) return { success: false, error: UNAUTHORIZED };
   const { error } = await serverSupabase
     .from("stores")
     .update({
@@ -451,18 +770,35 @@ export async function clearStorePinAdmin(
   return { success: true };
 }
 
-// ----- 어드민: 삭제 -----
+// ----- 어드민: 삭제 (사진 파일 정리 포함) -----
 export async function deleteStoreAction(
   storeId: string
 ): Promise<{ success: boolean; error?: string }> {
-  // 사진 파일 정리는 클라이언트 사이드 storeService.deleteStore가 처리.
-  // 어드민 페이지에서는 서비스 메서드 호출 후 이 액션으로 캐시만 무효화하거나,
-  // service-role로 직접 stores DELETE 후 storage cleanup이 best-effort.
+  if (!(await isAdminRequest())) return { success: false, error: UNAUTHORIZED };
+  const { data: cur } = await serverSupabase
+    .from("stores")
+    .select("main_image_url, logo_url, logo_thumb_url, store_photos ( photo_url )")
+    .eq("id", storeId)
+    .maybeSingle();
   const { error } = await serverSupabase
     .from("stores")
     .delete()
     .eq("id", storeId);
   if (error) return { success: false, error: error.message };
+  if (cur) {
+    const row = cur as {
+      main_image_url: string | null;
+      logo_url: string | null;
+      logo_thumb_url: string | null;
+      store_photos: { photo_url: string }[] | null;
+    };
+    await removePublicFiles("storePhotos", [
+      row.main_image_url,
+      row.logo_url,
+      row.logo_thumb_url,
+      ...(row.store_photos ?? []).map((p) => p.photo_url),
+    ]);
+  }
   await revalidateStoresCache();
   return { success: true };
 }

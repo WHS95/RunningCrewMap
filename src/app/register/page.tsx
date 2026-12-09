@@ -9,7 +9,6 @@ import { AppError, ErrorCode } from "@/lib/types/error";
 import { ResultDialog } from "@/components/dialog/ResultDialog";
 import { X, Upload, Eye, EyeOff } from "lucide-react";
 import MImage from "next/image";
-import { notifyCrewRegistration } from "@/app/actions/crew";
 import { KickerLabel } from "@/components/design/cartographic";
 import { LogoCropDialog } from "@/components/dialog/LogoCropDialog";
 
@@ -738,22 +737,9 @@ export default function RegisterPage() {
         },
       };
 
-      const createdCrew = await crewService.createCrew(typeSafeInput);
-
-      // Fire Discord webhook notification — non-blocking; if it fails we still
-      // surface success to the user (the crew row is already persisted).
-      notifyCrewRegistration({
-        id: createdCrew.id,
-        name: typeSafeInput.name,
-        instagram: typeSafeInput.instagram || null,
-        mainAddress: typeSafeInput.location.main_address,
-        lat: typeSafeInput.location.latitude,
-        lng: typeSafeInput.location.longitude,
-        description: typeSafeInput.description || null,
-      }, { pin }).catch((err) => {
-        // Log but don't break the user flow.
-        console.error("Discord notify failed:", err);
-      });
+      // 표 쓰기 · 승인 대기(is_visible=false) · PIN 해싱 · Discord 알림은
+      // 서버 액션 registerCrew 가 한 번에 처리한다(crewService.createCrew 안에서 호출).
+      await crewService.createCrew(typeSafeInput, { pin });
 
       // PostHog: 등록 성공 이벤트 + 인스타그램 핸들로 사용자 식별
       const normalizedHandle = typeSafeInput.instagram

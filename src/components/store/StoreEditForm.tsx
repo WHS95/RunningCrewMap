@@ -216,7 +216,7 @@ export function StoreEditForm({
         if (res.resetVisibility) setResetVisibilityNotice(true);
       }
 
-      // 2) 메인 이미지 / 사진 — 클라이언트 서비스 (브라우저 압축 + 업로드)
+      // 2) 메인 이미지 / 사진 — 브라우저는 압축 + Storage 업로드만, 표 수정은 서버 액션(updateStoreImages)
       const removedPhotoUrls = initialPhotoUrls.filter(
         (u) => !photos.some((p) => p.url === u)
       );
@@ -229,15 +229,19 @@ export function StoreEditForm({
         removedPhotoUrls.length > 0 ||
         newPhotos.length > 0;
       if (hasImagePayload) {
-        await storeService.updateStore(storeId, {
-          main_image: mainImage ?? undefined,
-          remove_main_image: removeMainImage && !mainImage,
-          logo: logo ?? undefined,
-          remove_logo: removeLogo && !logo,
-          new_photos: newPhotos.length > 0 ? newPhotos : undefined,
-          removed_photo_urls:
-            removedPhotoUrls.length > 0 ? removedPhotoUrls : undefined,
-        });
+        await storeService.updateStore(
+          storeId,
+          {
+            main_image: mainImage ?? undefined,
+            remove_main_image: removeMainImage && !mainImage,
+            logo: logo ?? undefined,
+            remove_logo: removeLogo && !logo,
+            new_photos: newPhotos.length > 0 ? newPhotos : undefined,
+            removed_photo_urls:
+              removedPhotoUrls.length > 0 ? removedPhotoUrls : undefined,
+          },
+          token ?? null
+        );
       }
 
       router.refresh();

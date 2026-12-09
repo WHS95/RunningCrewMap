@@ -14,7 +14,7 @@ import {
   getCrewSession,
   setCrewSessionCookie,
 } from "@/lib/server/crewSession";
-import { cookies } from "next/headers";
+import { isSignedAdmin } from "@/lib/server/adminSession";
 import crypto from "crypto";
 
 export async function logoutCrew(): Promise<void> {
@@ -82,9 +82,10 @@ export async function setCrewPinWithToken(
   return { ok: true };
 }
 
+// 서명 없는 auth=true 쿠키는 누구나 만들 수 있다 → 임시 PIN 평문을 돌려주는
+// clearCrewPinAdmin 은 서명 쿠키(admin_sig)까지 확인한다 (2026-12-08).
 async function requireAdmin(): Promise<boolean> {
-  const jar = await cookies();
-  return jar.get("auth")?.value === "true";
+  return isSignedAdmin();
 }
 
 /**

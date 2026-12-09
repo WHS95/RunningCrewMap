@@ -1,6 +1,11 @@
 "use server";
 
 import { serverSupabase } from "@/lib/server/supabase";
+import { isSignedAdmin } from "@/lib/server/adminSession";
+
+// 관리자 쓰기·전체 목록은 서명된 관리자 세션(admin_sig)만 허용한다.
+// 서버 액션은 공개 POST 엔드포인트라 화면 미들웨어만으로는 막히지 않는다 (2026-12-08).
+const UNAUTHORIZED = "권한이 없습니다. 관리자 로그인을 다시 해 주세요.";
 import { revalidatePath } from "next/cache";
 
 /**
@@ -170,6 +175,9 @@ export async function listActiveBanners(): Promise<PromoBannerRow[]> {
 // Returns a richer result so the admin UI can surface a "run the migration"
 // hint instead of silently showing an empty list.
 export async function listAllBanners(): Promise<BannerListResult> {
+  if (!(await isSignedAdmin())) {
+    return { banners: [], migrationMissing: false, errorMessage: UNAUTHORIZED };
+  }
   try {
     const { data, error } = await serverSupabase
       .from(TABLE)
@@ -202,6 +210,7 @@ export async function listAllBanners(): Promise<BannerListResult> {
 export async function createBanner(
   input: BannerInput
 ): Promise<{ success: boolean; id?: string; error?: string }> {
+  if (!(await isSignedAdmin())) return { success: false, error: UNAUTHORIZED };
   try {
     const { data, error } = await serverSupabase
       .from(TABLE)
@@ -235,6 +244,7 @@ export async function updateBanner(
   id: string,
   input: BannerInput
 ): Promise<{ success: boolean; error?: string }> {
+  if (!(await isSignedAdmin())) return { success: false, error: UNAUTHORIZED };
   try {
     const patch: Record<string, unknown> = {};
     if (input.title !== undefined) patch.title = input.title;
@@ -273,6 +283,7 @@ export async function updateBanner(
 export async function deleteBanner(
   id: string
 ): Promise<{ success: boolean; error?: string }> {
+  if (!(await isSignedAdmin())) return { success: false, error: UNAUTHORIZED };
   try {
     const { error } = await serverSupabase.from(TABLE).delete().eq("id", id);
     if (error) return { success: false, error: error.message };
@@ -292,6 +303,7 @@ export async function reorderBanner(
   id: string,
   direction: "up" | "down"
 ): Promise<{ success: boolean; error?: string }> {
+  if (!(await isSignedAdmin())) return { success: false, error: UNAUTHORIZED };
   try {
     const { banners } = await listAllBanners();
     const idx = banners.findIndex((b) => b.id === id);

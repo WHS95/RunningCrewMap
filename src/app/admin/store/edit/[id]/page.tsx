@@ -1,5 +1,6 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getStoreByIdAdmin } from "@/lib/server/stores";
+import { isSignedAdmin } from "@/lib/server/adminSession";
 import type { StoreEditInitial } from "@/components/store/StoreEditForm";
 import { StoreEditClient } from "./StoreEditClient";
 
@@ -10,6 +11,9 @@ interface Props {
 }
 
 export default async function AdminStoreEditPage({ params }: Props) {
+  // 미들웨어의 auth=true 는 서명이 없어 위조할 수 있다 → 숨김 매장을 service role 로
+  // 읽기 전에 서명된 관리자 세션을 확인한다 (2026-12-08).
+  if (!(await isSignedAdmin())) redirect("/admin/login");
   const { id } = await params;
   const store = await getStoreByIdAdmin(id);
   if (!store) notFound();
