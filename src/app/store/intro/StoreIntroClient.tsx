@@ -880,7 +880,7 @@ export function StoreIntroClient() {
       </ul>
 
       <section className={s.reg} aria-labelledby="paid-title">
-        <h2 id="paid-title">12월은 무료 파일럿, 1월부터 유료 광고</h2>
+        <h2 id="paid-title">12월 무료 파일럿</h2>
         <ol>
           <li>
             <span>
@@ -890,8 +890,8 @@ export function StoreIntroClient() {
           </li>
           <li>
             <span>
-              <b>유료 광고는 2027년 1월부터</b>월 10만원 또는 월 20만원, 매월 자동결제예요.
-              파일럿에서 확인한 방문 수를 공유하고, 매장 목록과 앱, 인스타로 가게를 소개해요.
+              <b>파일럿이 끝나면 결과를 보고 상의해요</b>방문 수를 공유하고, 계속할지 상의해요.
+              유료 광고는 월 10만원 또는 월 20만원, 매월 자동결제예요.
             </span>
           </li>
           <li>
