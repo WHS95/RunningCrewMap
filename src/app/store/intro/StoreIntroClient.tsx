@@ -879,6 +879,41 @@ export function StoreIntroClient() {
         </li>
       </ul>
 
+      <section className={s.reg} aria-labelledby="paid-title">
+        <h2 id="paid-title">12월은 무료 파일럿, 1월부터 유료 광고</h2>
+        <ol>
+          <li>
+            <span>
+              <b>12월 파일럿은 무료예요</b>혜택을 정하고 등록하면, 런하우스가 확인한 뒤 매장 목록과
+              앱에 소개해요. 크루가 실제로 오는지 먼저 확인해 보세요.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>유료 광고는 2027년 1월부터</b>월 10만원 또는 월 20만원, 매월 자동결제예요. 전국
+              러닝크루 319개와 앱 출석·기록 데이터, 인스타 노출을 묶어 크루가 가게에 오는 것을
+              보여 드려요.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>방문 확인은 매장 확인 번호 4자리</b>크루원이 앱에서 혜택을 열면, 직원이 그 폰에
+              4자리 번호를 눌러 사용을 확인해요.
+            </span>
+          </li>
+        </ol>
+        <p className={s.afterOk}>
+          광고비 결제:{" "}
+          <a href="https://groble.im/payment/CkiyEY" target="_blank" rel="noopener noreferrer">
+            월 10만원
+          </a>{" "}
+          ·{" "}
+          <a href="https://groble.im/payment/LAwgJS" target="_blank" rel="noopener noreferrer">
+            월 20만원
+          </a>
+        </p>
+      </section>
+
       <section className={s.reg} aria-labelledby="reg-title">
         <h2 id="reg-title">등록할 때 정하는 것</h2>
         <ol>
