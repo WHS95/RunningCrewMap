@@ -624,10 +624,11 @@ export function StoreEditForm({
         <textarea {...register("owner_message")} rows={2} className={inputCls} />
       </Field>
       <Field label="영업시간">
-        <input
-          type="text"
+        {/* 등록 화면은 요일별로 여러 줄을 만든다(월–목 17:00–24:00 / 금·토 17:00–다음 날 01:00). */}
+        <textarea
           {...register("business_hours")}
-          placeholder="예: 매일 10:00 - 22:00"
+          rows={3}
+          placeholder={"예: 월–목 17:00–24:00\n금·토 17:00–다음 날 01:00"}
           className={inputCls}
         />
       </Field>
