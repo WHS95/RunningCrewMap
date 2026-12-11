@@ -619,58 +619,6 @@ export function StoreIntroClient() {
         <p className={s.note}>매장 · 크루 이름과 혜택은 모두 예시예요.</p>
       </section>
 
-      <ul className={s.why} aria-label="사장님에게 좋은 점">
-        <li>
-          <span>
-            <b>러너가 지도에서 찾아와요</b>앱 지도에 사장님 매장이 핀으로 보여요. 러닝 끝난 러너가 근처 매장을
-            찾아요.
-          </span>
-        </li>
-        <li>
-          <span>
-            <b>길 안내까지 바로 돼요</b>매장 상세에서 네이버 지도 · 카카오맵으로 길을 안내해요.
-          </span>
-        </li>
-        <li>
-          <span>
-            <b>혜택은 사장님 마음대로</b>문구와 조건을 자유롭게 정하고, 언제든 바꾸거나 잠시 꺼 둘 수 있어요.
-          </span>
-        </li>
-        <li>
-          <span>
-            <b>입점은 무료예요</b>인스타그램으로도 소개해요.
-          </span>
-        </li>
-      </ul>
-
-      <section className={s.reg} aria-labelledby="reg-title">
-        <h2 id="reg-title">등록할 때 정하는 것</h2>
-        <ol>
-          <li>
-            <span>
-              <b>러너 혜택 1~3개</b>혜택마다 혜택 문구, 조건(선택), 표시(선택 — 크루원 누구나 · 러닝 인증 · 크루
-              단체 또는 직접 적기)를 정해요. 등록 뒤에도 바꿀 수 있어요.
-            </span>
-          </li>
-          <li>
-            <span>
-              <b>매장 확인 번호 4자리</b>직원이 크루원 폰에 눌러 혜택 사용을 확인하는 번호예요. 매장 정보를 고칠
-              때 쓰는 수정용 PIN과 달라야 해요.
-            </span>
-          </li>
-          <li>
-            <span>
-              <b>런하우스 리그 앱에도 소개</b>동의하면 앱 「러너 환영 매장」 지도에 보여요. 매장 수정 화면에서
-              언제든 끌 수 있어요.
-            </span>
-          </li>
-        </ol>
-        <p className={s.afterOk}>
-          승인되면 <b>runhouse.club 매장 목록</b>에 바로 보여요. 앱 소개에 동의했다면 앱 「러너 환영 매장」
-          지도에도 보여요(곧 열려요).
-        </p>
-      </section>
-
       <section className={s.cta} aria-labelledby="cta-title">
         <h2 id="cta-title">
           러닝 끝나고 들를 곳,
