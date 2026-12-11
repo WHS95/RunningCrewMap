@@ -11,7 +11,7 @@ import {
 } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check, X, ChevronLeft, Search, Loader2, Upload } from "lucide-react";
+import { Check, X, ChevronLeft, Search, Loader2, Upload, MapPin } from "lucide-react";
 import {
   STORE_CATEGORIES,
   STORE_CATEGORY_LABELS,
@@ -35,6 +35,8 @@ import { AppOfferCard, AppStoreListItem, appPreviewStyles } from "./appPreview/A
 import { StorePhotosUpload, type StorePhotoSlot } from "./StorePhotosUpload";
 import CrewLocationPickerMap from "@/components/map/CrewLocationPickerMap";
 import { LogoCropDialog } from "@/components/dialog/LogoCropDialog";
+import { lookupNaverPlaceAction } from "@/app/actions/naverPlace";
+import type { NaverPlaceResult } from "@/lib/server/naverPlace";
 import { KickerLabel } from "@/components/design/cartographic";
 
 const Schema = z
@@ -96,7 +98,7 @@ const STEPS: StepDef[] = [
   },
   {
     title: "매장 위치",
-    hint: "주소를 검색하거나 지도에서 핀을 옮겨 주세요. 매장 상세 지도와 네이버 지도 · 카카오맵 길찾기에 쓰여요.",
+    hint: "네이버 지도 링크를 붙여 넣으면 주소와 핀이 바로 채워져요. 링크가 없으면 주소를 검색하거나 지도에서 핀을 옮겨 주세요.",
     fields: ["main_address", "detail_address"],
   },
   {
@@ -157,6 +159,7 @@ export function StoreRegisterForm() {
     trigger,
     control,
     setValue,
+    getValues,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(Schema),
@@ -390,6 +393,13 @@ export function StoreRegisterForm() {
             register={register}
             errors={errors}
             initialCoords={coords}
+            onImported={(place) => {
+              // 이름은 사장님이 쓴 값을 지킨다(네이버 표기와 다를 수 있다). 링크 칸만 비었을 때 채운다.
+              if (!getValues("name")?.trim() && place.name)
+                setValue("name", place.name, { shouldValidate: true, shouldDirty: true });
+              if (!getValues("naver_map_url") && place.url)
+                setValue("naver_map_url", place.url, { shouldValidate: true, shouldDirty: true });
+            }}
             onCommit={(loc) => {
               setCoords({ lat: loc.lat, lng: loc.lng });
               setValue("main_address", loc.main_address, {
@@ -780,6 +790,7 @@ interface AddressStepProps {
   register: ReturnType<typeof useForm<FormValues>>["register"];
   errors: FieldErrors<FormValues>;
   initialCoords: { lat: number; lng: number } | null;
+  onImported: (place: NaverPlaceResult) => void;
   onCommit: (loc: {
     lat: number;
     lng: number;
@@ -793,8 +804,12 @@ function AddressStep({
   register,
   errors,
   initialCoords,
+  onImported,
   onCommit,
 }: AddressStepProps) {
+  const [link, setLink] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchErr, setSearchErr] = useState<string | null>(null);
@@ -807,6 +822,31 @@ function AddressStep({
       ? { lat: initialCoords.lat, lng: initialCoords.lng }
       : null
   );
+
+  async function onImport() {
+    if (!link.trim() || importing) return;
+    setImportMsg(null);
+    setImporting(true);
+    try {
+      const res = await lookupNaverPlaceAction(link);
+      if (!res.ok) {
+        setImportMsg({ ok: false, text: res.error });
+        return;
+      }
+      const p = res.place;
+      setPin({ lat: p.lat, lng: p.lng, address: p.address });
+      onCommit({ lat: p.lat, lng: p.lng, main_address: p.address });
+      onImported(p);
+      setImportMsg({
+        ok: true,
+        text: `${p.name ? `${p.name} · ` : ""}${p.address}`,
+      });
+    } catch {
+      setImportMsg({ ok: false, text: "네트워크 오류로 불러오지 못했어요. 다시 시도해 주세요." });
+    } finally {
+      setImporting(false);
+    }
+  }
 
   async function onSearch() {
     if (!query.trim()) return;
@@ -848,9 +888,62 @@ function AddressStep({
 
   return (
     <div className="space-y-4">
+      <div className="space-y-1.5 rounded-md border border-cart-rule p-3">
+        <label
+          htmlFor="naver-place-link"
+          className="text-[13px] font-semibold text-cart-ink flex items-center gap-1.5"
+        >
+          <MapPin className="w-3.5 h-3.5 text-[hsl(var(--lime))]" />
+          네이버 지도 링크로 불러오기
+        </label>
+        <div className="flex gap-2">
+          <input
+            id="naver-place-link"
+            type="text"
+            inputMode="url"
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                onImport();
+              }
+            }}
+            placeholder="https://naver.me/… 링크나 공유 글 전체"
+            className={inputCls}
+            autoFocus
+          />
+          <button
+            type="button"
+            onClick={onImport}
+            disabled={importing || !link.trim()}
+            className="shrink-0 px-3 rounded-md bg-[hsl(var(--lime))] text-[12px] font-semibold text-black disabled:opacity-40 flex items-center gap-1.5"
+          >
+            {importing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            주소 불러오기
+          </button>
+        </div>
+        <p className="text-[11px] text-cart-ink-40">
+          네이버 지도에서 매장을 찾아 「공유」를 누르고 「링크 복사」한 걸 붙여 넣어 주세요.
+        </p>
+        {importMsg && (
+          <p
+            role={importMsg.ok ? "status" : "alert"}
+            className={
+              importMsg.ok
+                ? "text-[11px] text-[hsl(var(--lime))] flex items-start gap-1"
+                : "text-[11px] text-red-500"
+            }
+          >
+            {importMsg.ok && <Check className="w-3 h-3 mt-[1px] shrink-0" strokeWidth={2.5} />}
+            {importMsg.ok ? `불러왔어요: ${importMsg.text} · 아래 지도에서 핀을 확인해 주세요.` : importMsg.text}
+          </p>
+        )}
+      </div>
+
       <div className="space-y-1.5">
         <label className="text-[13px] font-semibold text-cart-ink">
-          주소 / 키워드로 검색
+          링크가 없으면 주소로 검색
         </label>
         <div className="flex gap-2">
           <input
@@ -865,13 +958,12 @@ function AddressStep({
             }}
             placeholder="예: 강남구 테헤란로 123"
             className={inputCls}
-            autoFocus
           />
           <button
             type="button"
             onClick={onSearch}
             disabled={searching || !query.trim()}
-            className="px-3 rounded-md border border-cart-rule text-[12px] tracking-[0.18em] text-cart-ink-60 disabled:opacity-40 flex items-center gap-1.5"
+            className="shrink-0 whitespace-nowrap px-3 rounded-md border border-cart-rule text-[12px] tracking-[0.18em] text-cart-ink-60 disabled:opacity-40 flex items-center gap-1.5"
           >
             {searching ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
