@@ -26,6 +26,11 @@ import type { Store } from "@/lib/types/store";
 
 type MapLayer = "all" | "crew" | "store";
 
+// 레이어를 끌 때 넘기는 빈 목록 — 렌더마다 새 [] 를 만들면 NaverMap 이 목록이 바뀐 줄 알고
+// 마커를 매번 다시 그린다.
+const NO_CREWS: Crew[] = [];
+const NO_STORES: Store[] = [];
+
 const NAVER_MAPS_SDK_URL = `https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=${process.env.NEXT_PUBLIC_RUN_NAVER_CLIENT_ID}&submodules=geocoder`;
 
 const NaverMap = dynamic(() => import("@/components/map/NaverMap"), {
@@ -289,8 +294,8 @@ export default function MapPageClient({
             height='100%'
             initialCenter={center}
             initialZoom={13}
-            crews={layer === "store" ? [] : mapCrews}
-            stores={layer === "crew" ? [] : initialStores}
+            crews={layer === "store" ? NO_CREWS : mapCrews}
+            stores={layer === "crew" ? NO_STORES : initialStores}
             selectedCrew={selectedCrew}
             selectedStore={selectedStore}
             onMapLoad={handleMapLoad}
