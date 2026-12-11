@@ -145,7 +145,6 @@ export default function NaverMap({
   const markersCreatedRef = useRef(false);
   // 이미지 캐시 상태 저장용 ref 추가
   const imageCache = useRef<Record<string, HTMLImageElement>>({});
-  const refreshDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 크루 마커 생성 세대 — 새로 그리기 시작하면 이전 배치(setTimeout)는 멈춘다.
   const markerGenRef = useRef(0);
   // 지금 크루 마커가 어떤 crews 배열로 그려졌는지(배열이 바뀌면 다시 그린다).
@@ -677,6 +676,8 @@ export default function NaverMap({
         const unionArea = prevArea + currArea - interArea;
         const overlap = unionArea > 0 ? interArea / unionArea : 0;
         if (overlap > 0.95) {
+          // 줌을 시작하며 숨긴 마커가 같은 자리로 돌아오면 다시 보여 준다.
+          markersRef.current.forEach((m) => m.setVisible(true));
           return;
         }
       }
@@ -867,31 +868,11 @@ export default function NaverMap({
         toggleMarkers(false); // 마커 숨김
       });
 
-      // 모든 줌 변경 시 클러스터링 다시 적용 (클릭 줌인, 드래그 줌, 버튼 줌 등 모든 경우)
-      window.naver.maps.Event.addListener(mapInstance, "zoom_changed", () => {
-        if (refreshDebounceRef.current) {
-          clearTimeout(refreshDebounceRef.current);
-        }
-        refreshDebounceRef.current = setTimeout(() => {
-          refreshMarkersRef.current();
-          refreshDebounceRef.current = null;
-        }, 350);
-      });
-
-      // 드래그 시작 시 마커 숨김
-      window.naver.maps.Event.addListener(mapInstance, "dragstart", () => {
-        // toggleMarkers(false); // 마커 숨김
-      });
-
-      // 드래그 종료 후 클러스터링 다시 적용
-      window.naver.maps.Event.addListener(mapInstance, "dragend", () => {
-        if (refreshDebounceRef.current) {
-          clearTimeout(refreshDebounceRef.current);
-        }
-        refreshDebounceRef.current = setTimeout(() => {
-          refreshMarkersRef.current();
-          refreshDebounceRef.current = null;
-        }, 350);
+      // 지도가 멈추면(드래그 관성 · 줌 애니메이션까지 끝난 뒤 한 번) 바로 클러스터링을 다시 한다.
+      // 예전엔 dragend · zoom_changed 뒤 350ms 를 고정으로 기다려, 새로 보인 곳의 핀과 줌하며
+      // 숨긴 핀이 늦게 나왔다. 작은 이동은 refreshMarkers 의 겹침 95% 검사가 건너뛴다.
+      window.naver.maps.Event.addListener(mapInstance, "idle", () => {
+        refreshMarkersRef.current();
       });
 
       setIsMapReady(true);
@@ -961,11 +942,6 @@ export default function NaverMap({
 
     // 언마운트 시 모든 리소스 해제 - 개선된 메모리 관리
     return () => {
-      // 디바운스 타이머 정리
-      if (refreshDebounceRef.current) {
-        clearTimeout(refreshDebounceRef.current);
-        refreshDebounceRef.current = null;
-      }
 
       // 스크립트 제거
       if (script && script.parentNode) {
