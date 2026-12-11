@@ -23,6 +23,7 @@ import {
   pinMatchesStoreConfirmCode,
   regionFromAddress,
   saveConfirmCode,
+  hashConfirmCode,
 } from "@/lib/server/storeLeague";
 import {
   StoreOffersRegisterSchema,
@@ -134,6 +135,7 @@ export async function registerStore(
   payload: RegisterStorePayload,
   options?: { pin?: string }
 ): Promise<{ success: true; id: string } | { success: false; error: string }> {
+  const t0 = Date.now(); // 단계별 소요 시간 로그용
   // 1. 검증
   const name = sText(payload?.name, 100);
   if (!name) return { success: false, error: "가게 이름을 확인해 주세요." };
@@ -194,6 +196,17 @@ export async function registerStore(
   if (!(await hitThrottle(...Limits.register("store", await clientIpHash()))))
     return { success: false, error: RATE_LIMIT_MESSAGE };
 
+  // 해시(bcrypt cost 12)는 느리다 — PIN · 확인 번호 둘 다 DB 쓰기 "전에" 끝낸다.
+  // 그래야 함수가 시간 제한에 걸려도 반쯤 저장된 매장이 남지 않는다(2026-12-11 「와일드 윗」 사고).
+  const tChecked = Date.now();
+  let confirmHash: string;
+  try {
+    confirmHash = await hashConfirmCode(confirmCode);
+  } catch (e) {
+    console.error("[store] confirm code hash failed:", e);
+    return { success: false, error: "매장 등록에 실패했습니다. 잠시 후 다시 시도해 주세요." };
+  }
+
   // PIN(선택, 4자리). 약한 PIN 이면 저장하지 않는다(등록은 진행).
   let pinFields: Record<string, unknown> = {};
   if (options?.pin && /^\d{4}$/.test(options.pin)) {
@@ -213,6 +226,8 @@ export async function registerStore(
       console.error("[store] PIN hash failed:", e);
     }
   }
+
+  const tHashed = Date.now();
 
   // 2. stores insert — 승인 대기: is_visible=false 를 insert 값으로 넣는다.
   const { data: created, error } = await serverSupabase
@@ -269,7 +284,7 @@ export async function registerStore(
   }
 
   // 4. 혜택 + 매장 확인 번호. 실패하면 위와 같이 되돌린다(store_offers · store_confirm_codes 도 CASCADE).
-  const leagueErr = await saveRegisterLeague(storeId, offers, confirmCode);
+  const leagueErr = await saveRegisterLeague(storeId, offers, confirmCode, confirmHash);
   if (leagueErr) {
     console.error("[store] offers/confirm code insert failed:", leagueErr);
     await serverSupabase.from("stores").delete().eq("id", storeId);
@@ -277,6 +292,11 @@ export async function registerStore(
   }
 
   revalidateTag(STORES_CACHE_TAG);
+  console.info("[store] register ms", {
+    check: tChecked - t0, // 검증 · 사진 중복 확인 · 남용 제한
+    hash: tHashed - tChecked, // 확인 번호 · PIN bcrypt
+    write: Date.now() - tHashed, // 표 쓰기
+  });
 
   // 5. Discord — 실패해도 등록은 성공(로그만).
   await sendStoreRegistrationNotice(
@@ -302,11 +322,12 @@ export async function registerStore(
 async function saveRegisterLeague(
   storeId: string,
   offers: StoreOfferInput[],
-  confirmCode: string
+  confirmCode: string,
+  confirmHash: string
 ): Promise<string | null> {
   const offersRes = await insertStoreOffers(storeId, offers);
   if (offersRes.error) return offersRes.error;
-  const codeRes = await saveConfirmCode(storeId, confirmCode);
+  const codeRes = await saveConfirmCode(storeId, confirmCode, confirmHash);
   if (codeRes.error || !codeRes.setAt) return codeRes.error ?? "confirm code not saved";
   const { error } = await serverSupabase
     .from("stores")

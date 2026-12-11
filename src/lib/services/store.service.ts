@@ -38,8 +38,23 @@ class StoreService {
       throw new Error("사진이 너무 커요. 30MB보다 작은 사진을 골라 주세요.");
   }
 
-  // 1920px · 2MB 이하로 줄여 WebP 로 바꾼다. 캔버스가 WebP 를 못 만드는 브라우저
-  // (iOS Safari 등은 PNG 로 돌려준다)에서는 JPEG 로 다시 줄인다. 파일 형식은 결과 blob 기준.
+  // 이 브라우저 캔버스가 WebP 를 만들 수 있는가(iOS Safari 는 PNG 를 돌려준다). 한 번만 잰다.
+  private webpSupport: Promise<boolean> | null = null;
+  private canEncodeWebp(): Promise<boolean> {
+    this.webpSupport ??= new Promise<boolean>((resolve) => {
+      try {
+        const c = document.createElement("canvas");
+        c.width = c.height = 1;
+        c.toBlob((b) => resolve(b?.type === "image/webp"), "image/webp");
+      } catch {
+        resolve(false);
+      }
+    });
+    return this.webpSupport;
+  }
+
+  // 1920px · 2MB 이하로 줄인다. WebP 를 만들 수 있으면 WebP, 아니면 처음부터 JPEG 로
+  // (사진마다 두 번 줄이지 않게). 파일 형식은 결과 blob 기준.
   private async compressForUpload(file: File): Promise<File> {
     const base = file.name.replace(/\.[^.]+$/, "") || "photo";
     const run = (fileType: "image/webp" | "image/jpeg") =>
@@ -51,8 +66,9 @@ class StoreService {
       });
     let out: Blob;
     try {
-      out = await run("image/webp");
-      if (out.type !== "image/webp") out = await run("image/jpeg");
+      const webp = await this.canEncodeWebp();
+      out = await run(webp ? "image/webp" : "image/jpeg");
+      if (webp && out.type !== "image/webp") out = await run("image/jpeg");
     } catch (e) {
       console.warn("store image compression failed:", e);
       throw new Error("사진을 줄이지 못했어요. 다른 사진을 골라 주세요.");

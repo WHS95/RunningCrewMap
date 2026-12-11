@@ -4,6 +4,10 @@ import Link from "next/link";
 import { StoreRegisterForm } from "@/components/store/StoreRegisterForm";
 import { CSS_VARIABLES } from "@/lib/constants";
 
+// 등록 서버 액션(registerStore)은 bcrypt 해시 2번 + DB 쓰기 여러 번이라 Vercel 기본 10초를
+// 넘길 수 있다(2026-12-11 시간 초과로 매장이 반쯤 저장됨). 이 페이지의 서버 액션에 60초를 준다.
+export const maxDuration = 60;
+
 export const metadata: Metadata = {
   title: "매장 등록 — 런하우스",
   description: "러너를 반기는 매장으로 등록해요. 입점은 무료예요.",

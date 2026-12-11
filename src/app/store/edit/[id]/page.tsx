@@ -9,6 +9,8 @@ import { StoreEditClient } from "./StoreEditClient";
 import SetPinForm from "./SetPinForm";
 
 export const runtime = "nodejs";
+// 수정 서버 액션(확인 번호 해시 · 사진 교체)이 Vercel 기본 10초를 넘지 않게.
+export const maxDuration = 60;
 
 interface Props {
   params: Promise<{ id: string }>;

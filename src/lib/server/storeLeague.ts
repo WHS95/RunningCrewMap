@@ -195,7 +195,7 @@ export async function checkConfirmCode(code: string): Promise<string | null> {
  * 검증할 수 있게 같은 알고리즘의 `$2a$` 표기로 바꿔 저장한다(4자리 숫자라 두 표기의 결과가 같다).
  * bcryptjs 의 compare 는 두 표기를 모두 읽는다.
  */
-async function hashConfirmCode(code: string): Promise<string> {
+export async function hashConfirmCode(code: string): Promise<string> {
   const { hashPin } = await import("./pin");
   const h = await hashPin(code);
   return h.startsWith("$2b$") ? `$2a$${h.slice(4)}` : h;
@@ -204,9 +204,11 @@ async function hashConfirmCode(code: string): Promise<string> {
 /** 확인 번호 저장(해시). 성공하면 정한 시각을 돌려준다 — stores.confirm_code_set_at 은 호출하는 쪽이 같이 쓴다. */
 export async function saveConfirmCode(
   storeId: string,
-  code: string
+  code: string,
+  /** 미리 만든 해시(등록은 DB 쓰기 전에 해시를 끝낸다). 없으면 여기서 만든다. */
+  precomputedHash?: string
 ): Promise<{ error?: string; setAt?: string }> {
-  const hash = await hashConfirmCode(code);
+  const hash = precomputedHash ?? (await hashConfirmCode(code));
   const setAt = new Date().toISOString();
   const { error } = await serverSupabase
     .from("store_confirm_codes")
