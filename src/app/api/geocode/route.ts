@@ -6,7 +6,9 @@ import { NextResponse } from "next/server";
  * 네이버가 우리에게 403을 주는 것과 같은 보호.
  *
  * 허용:
- *   - 동일 origin (Origin 또는 Referer 가 NEXT_PUBLIC_APP_URL/SITE_URL 와 일치)
+ *   - 동일 origin (Origin 또는 Referer 의 호스트가 이 요청을 받은 호스트와 같음)
+ *     — 2026-12-12: env 만 보던 때는 www.runhouse.club 요청도 403 이라 운영 주소 검색이 늘 실패했다.
+ *   - Origin 또는 Referer 가 NEXT_PUBLIC_APP_URL/SITE_URL 와 일치
  *   - 로컬 개발 (localhost / 127.0.0.1, dev 환경)
  *
  * Origin/Referer 둘 다 없으면 거부 (curl, python-requests, 일반 fetch from
@@ -26,6 +28,9 @@ function isAllowedOrigin(req: Request): boolean {
   }
 
   const allowed = new Set<string>();
+  const selfHost =
+    req.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || req.headers.get("host") || "";
+  if (selfHost) allowed.add(selfHost);
   const fromEnv = (url?: string) => {
     if (!url) return;
     try {
@@ -64,15 +69,15 @@ export async function GET(request: Request) {
   }
 
   try {
-    // 네이버 클라우드 플랫폼 통합 방식으로 업데이트
+    // 2026-12-12: 옛 주소(naveropenapi.apigw.ntruss.com)는 이 키로 401 "구독 필요"를 돌려준다.
     const response = await fetch(
-      `https://naveropenapi.apigw.ntruss.com/map-geocode/v2/geocode?query=${encodeURIComponent(
+      `https://maps.apigw.ntruss.com/map-geocode/v2/geocode?query=${encodeURIComponent(
         query
       )}`,
       {
         headers: {
-          "X-NCP-APIGW-API-KEY-ID": process.env.NEXT_PUBLIC_RUN_NAVER_CLIENT_ID!,
-          "X-NCP-APIGW-API-KEY": process.env.NEXT_PUBLIC_RUN_NAVER_CLIENT_SECRET!,
+          "X-NCP-APIGW-API-KEY-ID": (process.env.NEXT_PUBLIC_RUN_NAVER_CLIENT_ID ?? "").trim(),
+          "X-NCP-APIGW-API-KEY": (process.env.NEXT_PUBLIC_RUN_NAVER_CLIENT_SECRET ?? "").trim(),
           Accept: "application/json",
         },
       }

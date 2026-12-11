@@ -78,6 +78,8 @@ export const Limits = {
     { key: `register:${kind}:ipday:${ip}`, limit: 20, windowSecs: DAY },
     { key: `register:${kind}:all`, limit: 60, windowSecs: HOUR },
   ],
+  /** 네이버 지도 링크로 주소 불러오기 — IP 당 10분 20건 (네이버 장소 페이지를 우리 서버가 대신 연다) */
+  naverPlace: (ip: string): ThrottleRule[] => [{ key: `naverplace:ip:${ip}`, limit: 20, windowSecs: 10 * MIN }],
   /** PIN · 확인 번호 입력(로그인 · 변경 · 대조) — IP 당 10분 30건 */
   pinByIp: (ip: string): ThrottleRule[] => [{ key: `pin:ip:${ip}`, limit: 30, windowSecs: 10 * MIN }],
   /** 한 크루·매장에 대한 PIN 시도 — 15분 10건 · 하루 30건 (행 단위 5회 잠금과 별도) */
