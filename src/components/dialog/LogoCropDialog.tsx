@@ -43,6 +43,7 @@ function readImage(file: File): Promise<HTMLImageElement> {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
+      URL.revokeObjectURL(url);
       resolve(img);
     };
     img.onerror = () => {
@@ -54,60 +55,36 @@ function readImage(file: File): Promise<HTMLImageElement> {
 }
 
 // Extract the cropped square region from the source image into a new File.
-async function cropToFile(
+//
+// Draws the rotated source straight onto the OUTPUT_SIZE canvas with
+// transforms. An earlier version first painted the rotated photo onto a
+// working canvas of (long edge × √2)² px — about 5,700² for a 12MP phone
+// photo — which is past iOS Safari's canvas area cap (~16.7M px), so the crop
+// failed on iPhones. `area` is in source pixels, measured from the image's
+// unrotated top-left with rotation applied around the image center
+// (react-easy-crop's croppedAreaPixels), so the mapping below is identical.
+export async function cropToFile(
   source: File,
   area: Area,
   rotation: number
 ): Promise<File> {
   const img = await readImage(source);
 
-  // Build canvas at OUTPUT_SIZE so the saved file is consistent.
   const canvas = document.createElement("canvas");
   canvas.width = OUTPUT_SIZE;
   canvas.height = OUTPUT_SIZE;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas 2D context unavailable");
 
-  // Apply rotation around image center if requested. react-easy-crop reports
-  // the crop area in the *unrotated* source's coords AFTER rotation has been
-  // applied visually — so we rotate the source onto a working canvas first.
-  const rad = (rotation * Math.PI) / 180;
-  const safeArea =
-    2 * ((Math.max(img.width, img.height) / 2) * Math.sqrt(2));
-
-  const work = document.createElement("canvas");
-  work.width = safeArea;
-  work.height = safeArea;
-  const wctx = work.getContext("2d");
-  if (!wctx) throw new Error("Working canvas context unavailable");
-
-  wctx.translate(safeArea / 2, safeArea / 2);
-  wctx.rotate(rad);
-  wctx.translate(-img.width / 2, -img.height / 2);
-  wctx.drawImage(img, 0, 0);
-
-  const data = wctx.getImageData(0, 0, safeArea, safeArea);
-
-  // Reset and paste the cropped region at OUTPUT_SIZE.
-  work.width = area.width;
-  work.height = area.height;
-  wctx.putImageData(
-    data,
-    Math.round(0 - safeArea / 2 + img.width / 2 - area.x),
-    Math.round(0 - safeArea / 2 + img.height / 2 - area.y)
-  );
-
-  ctx.drawImage(
-    work,
-    0,
-    0,
-    work.width,
-    work.height,
-    0,
-    0,
-    OUTPUT_SIZE,
-    OUTPUT_SIZE
-  );
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  ctx.imageSmoothingQuality = "high";
+  ctx.scale(OUTPUT_SIZE / area.width, OUTPUT_SIZE / area.height);
+  ctx.translate(-area.x, -area.y);
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate((rotation * Math.PI) / 180);
+  ctx.translate(-w / 2, -h / 2);
+  ctx.drawImage(img, 0, 0);
 
   return new Promise<File>((resolve, reject) => {
     canvas.toBlob(
@@ -133,6 +110,7 @@ export function LogoCropDialog({ file, onCancel, onConfirm }: Props) {
   const [rotation, setRotation] = useState(0);
   const [croppedArea, setCroppedArea] = useState<Area | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const objectUrlRef = useRef<string | null>(null);
 
   // Manage object URL lifecycle so we don't leak memory.
@@ -148,6 +126,7 @@ export function LogoCropDialog({ file, onCancel, onConfirm }: Props) {
       setZoom(1);
       setRotation(0);
       setCroppedArea(null);
+      setError(null);
       return;
     }
     const url = URL.createObjectURL(file);
@@ -169,11 +148,13 @@ export function LogoCropDialog({ file, onCancel, onConfirm }: Props) {
   const handleConfirm = useCallback(async () => {
     if (!file || !croppedArea) return;
     setIsProcessing(true);
+    setError(null);
     try {
       const out = await cropToFile(file, croppedArea, rotation);
       onConfirm(out);
     } catch (err) {
       console.error("Logo crop failed:", err);
+      setError("로고를 자르지 못했어요. 다른 사진을 골라 주세요.");
     } finally {
       setIsProcessing(false);
     }
@@ -262,6 +243,12 @@ export function LogoCropDialog({ file, onCancel, onConfirm }: Props) {
             </KickerLabel>
           </div>
         </div>
+
+        {error && (
+          <p role='alert' className='px-5 pb-3 text-[12px] text-red-500'>
+            {error}
+          </p>
+        )}
 
         {/* Actions */}
         <div className='flex gap-2 px-5 pb-5'>

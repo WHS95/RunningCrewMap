@@ -25,36 +25,57 @@ import {
 
 class StoreService {
   private BUCKET = "storePhotos";
+  // 원본 상한 — 폰 사진(3~15MB)을 그대로 받는다. 저장 크기는 압축 뒤 MAX_BYTES 로 본다.
+  private MAX_RAW_BYTES = 30 * 1024 * 1024;
   private MAX_BYTES = 2 * 1024 * 1024;
   private ALLOWED = ["image/jpeg", "image/png", "image/webp"] as const;
 
   // ---------- 이미지 ----------
   private validateImage(file: File) {
-    if (file.size > this.MAX_BYTES)
-      throw new Error("이미지는 2MB 이하여야 합니다.");
     if (!this.ALLOWED.includes(file.type as (typeof this.ALLOWED)[number]))
-      throw new Error("JPG, PNG, WebP만 업로드 가능합니다.");
+      throw new Error("JPG, PNG, WebP 사진만 올릴 수 있어요.");
+    if (file.size > this.MAX_RAW_BYTES)
+      throw new Error("사진이 너무 커요. 30MB보다 작은 사진을 골라 주세요.");
   }
 
-  private async compressToWebp(file: File): Promise<File> {
-    const compressed = await imageCompression(file, {
-      maxSizeMB: 2,
-      maxWidthOrHeight: 1920,
-      useWebWorker: true,
-      fileType: "image/webp",
+  // 1920px · 2MB 이하로 줄여 WebP 로 바꾼다. 캔버스가 WebP 를 못 만드는 브라우저
+  // (iOS Safari 등은 PNG 로 돌려준다)에서는 JPEG 로 다시 줄인다. 파일 형식은 결과 blob 기준.
+  private async compressForUpload(file: File): Promise<File> {
+    const base = file.name.replace(/\.[^.]+$/, "") || "photo";
+    const run = (fileType: "image/webp" | "image/jpeg") =>
+      imageCompression(file, {
+        maxSizeMB: 2,
+        maxWidthOrHeight: 1920,
+        useWebWorker: true,
+        fileType,
+      });
+    let out: Blob;
+    try {
+      out = await run("image/webp");
+      if (out.type !== "image/webp") out = await run("image/jpeg");
+    } catch (e) {
+      console.warn("store image compression failed:", e);
+      throw new Error("사진을 줄이지 못했어요. 다른 사진을 골라 주세요.");
+    }
+    if (out.size > this.MAX_BYTES)
+      throw new Error("사진을 줄이지 못했어요. 다른 사진을 골라 주세요.");
+    const isWebp = out.type === "image/webp";
+    return new File([out], `${base}.${isWebp ? "webp" : "jpg"}`, {
+      type: isWebp ? "image/webp" : "image/jpeg",
     });
-    return new File([compressed], file.name.replace(/\.[^.]+$/, ".webp"), {
-      type: "image/webp",
-    });
+  }
+
+  private extOf(file: File) {
+    return file.type === "image/webp" ? "webp" : "jpg";
   }
 
   private async uploadOne(storeId: string, file: File): Promise<string> {
     this.validateImage(file);
-    const webp = await this.compressToWebp(file);
-    const name = `${storeId}_${Date.now()}.webp`;
+    const img = await this.compressForUpload(file);
+    const name = `${storeId}_${Date.now()}.${this.extOf(img)}`;
     const { error } = await supabase.storage
       .from(this.BUCKET)
-      .upload(name, webp, { upsert: true, contentType: "image/webp" });
+      .upload(name, img, { upsert: true, contentType: img.type });
     if (error) throw error;
     const { data } = supabase.storage.from(this.BUCKET).getPublicUrl(name);
     return `${data.publicUrl}?v=${Date.now()}`;
@@ -67,19 +88,19 @@ class StoreService {
     file: File
   ): Promise<{ url: string; thumbUrl: string | null }> {
     this.validateImage(file);
-    const webp = await this.compressToWebp(file);
+    const img = await this.compressForUpload(file);
     const ts = Date.now();
-    const name = `${storeId}_${ts}.webp`;
+    const name = `${storeId}_${ts}.${this.extOf(img)}`;
     const { error } = await supabase.storage
       .from(this.BUCKET)
-      .upload(name, webp, { upsert: true, contentType: "image/webp" });
+      .upload(name, img, { upsert: true, contentType: img.type });
     if (error) throw error;
     const { data } = supabase.storage.from(this.BUCKET).getPublicUrl(name);
     const url = `${data.publicUrl}?v=${ts}`;
 
     let thumbUrl: string | null = null;
     try {
-      const thumb = await generateThumbnail(webp, 256);
+      const thumb = await generateThumbnail(img, 256);
       const thumbName = `${storeId}_${ts}_thumb.webp`;
       const { error: thumbErr } = await supabase.storage
         .from(this.BUCKET)

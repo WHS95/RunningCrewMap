@@ -131,6 +131,7 @@ Naver Maps is the only map provider (`@types/navermaps`). Geocoding API key is t
 - **Page transitions:** `framer-motion`. Don't reach for the View Transitions API.
 - **PWA:** the service worker only runs in production builds. Bumping the Serwist config or cache strategy in `src/sw.ts` requires a full `npm run build` to see effects.
 - **Image upload:** logos cap at 2MB, compressed + converted to WebP before upload to `crewLogos`. Crew activity photos go to `crewActivePicture`.
+- **매장 사진(`storePhotos`, `store.service.ts`)**: 원본은 30MB까지 받고, 2MB 검사는 **압축 뒤** 크기로 한다(폰 사진 3~15MB 를 원본 크기로 막으면 안 된다). iOS Safari 캔버스는 WebP 를 못 만들어 PNG 를 돌려주므로, 결과가 WebP 가 아니면 JPEG 로 다시 줄이고 확장자·contentType 도 실제 형식을 따른다. 사진은 브라우저 → Storage 로 바로 가서 Server Action 본문 한도와 상관없다.
 - **Discord webhooks are fire-and-forget.** Never block a user flow on the webhook result — log and continue.
 - **Korean copy in errors / Discord embeds** is intentional; keep the language consistent when editing those code paths.
 - **`결정.md`** documents past architectural decisions. Read it before reversing one of them.
