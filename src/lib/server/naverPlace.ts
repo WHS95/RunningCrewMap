@@ -13,6 +13,11 @@
 // - 한국 밖 좌표 · 너무 긴 문자열은 버린다.
 import "server-only";
 import { parseStoreRegion } from "@/lib/store/region";
+import {
+  hoursFromNaver,
+  type BusinessHoursDraft,
+  type NaverBusinessHour,
+} from "@/lib/store/businessHours";
 
 export interface NaverPlaceResult {
   /** 네이버 장소 ID (공유 글 주소 줄로만 찾았으면 null) */
@@ -25,6 +30,12 @@ export interface NaverPlaceResult {
   lng: number;
   /** 추적 파라미터를 뺀 네이버 지도 링크 (장소 ID 가 있을 때) */
   url: string | null;
+  /** 전화번호 — 가게 번호가 없으면 네이버 안심번호(0507) */
+  phone: string | null;
+  /** 인스타그램 아이디 (@ 없이) */
+  instagram: string | null;
+  /** 요일별 영업시간 */
+  hours: BusinessHoursDraft | null;
 }
 
 export type NaverPlaceLookup =
@@ -136,6 +147,49 @@ interface PlaceDetail {
   roadAddress?: unknown;
   address?: unknown;
   coordinate?: { x?: unknown; y?: unknown } | null;
+  phone?: unknown;
+  virtualPhone?: unknown;
+  /** 아래는 ROOT_QUERY 의 placeDetail(…"id":"<id>"…) 에서 */
+  homepages?: {
+    repr?: { url?: unknown } | null;
+    etc?: Array<{ url?: unknown }> | null;
+  } | null;
+  newBusinessHours?: NaverBusinessHour[] | null;
+}
+
+type ApolloState = Record<string, Record<string, unknown>>;
+
+/** ROOT_QUERY 의 이 장소 placeDetail 에서 홈페이지 · 영업시간만 꺼낸다. */
+function placeExtras(state: ApolloState, id: string): Pick<PlaceDetail, "homepages" | "newBusinessHours"> {
+  const root = state.ROOT_QUERY ?? {};
+  for (const [k, v] of Object.entries(root)) {
+    if (!k.startsWith("placeDetail(") || !k.includes(`"id":"${id}"`)) continue;
+    const pd = (v ?? {}) as Record<string, unknown>;
+    return {
+      homepages: (pd.homepages ?? null) as PlaceDetail["homepages"],
+      newBusinessHours: Array.isArray(pd.newBusinessHours)
+        ? (pd.newBusinessHours as NaverBusinessHour[])
+        : null,
+    };
+  }
+  return {};
+}
+
+const PHONE_RE = /^0\d{1,3}-?\d{3,4}-?\d{4}$/;
+
+/** 인스타그램 주소에서 아이디만 (instagram.com/<id>/…) */
+export function instagramHandle(url: unknown): string | null {
+  if (typeof url !== "string") return null;
+  try {
+    const u = new URL(url);
+    if (!/(^|\.)instagram\.com$/.test(u.hostname)) return null;
+    const handle = u.pathname.split("/").filter(Boolean)[0] ?? "";
+    return /^[A-Za-z0-9._]{1,30}$/.test(handle) && !["p", "reel", "explore", "stories"].includes(handle)
+      ? handle
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 장소 페이지 HTML 에서 `PlaceDetailBase:<id>` 항목만 꺼낸다. */
@@ -147,8 +201,8 @@ export function readPlaceDetail(html: string, id: string): PlaceDetail | null {
     const m = html.slice(start).match(/^__APOLLO_STATE__\s*=\s*(\{[\s\S]*?\});\s*(?:\n|<\/script>)/);
     if (m) {
       try {
-        const state = JSON.parse(m[1]) as Record<string, PlaceDetail>;
-        if (state[key]) return state[key];
+        const state = JSON.parse(m[1]) as ApolloState;
+        if (state[key]) return { ...(state[key] as PlaceDetail), ...placeExtras(state, id) };
       } catch {
         /* 아래 2) 로 */
       }
@@ -172,6 +226,8 @@ export function readPlaceDetail(html: string, id: string): PlaceDetail | null {
     name: str("name"),
     roadAddress: str("roadAddress"),
     address: str("address"),
+    phone: str("phone"),
+    virtualPhone: str("virtualPhone"),
     coordinate: coord ? { x: coord[1], y: coord[2] } : null,
   };
 }
@@ -199,6 +255,13 @@ async function lookupPlace(id: string): Promise<NaverPlaceResult | null> {
   const lat = Number(d.coordinate?.y);
   const address = clean(d.roadAddress, 200) ?? clean(d.address, 200);
   if (!address || !Number.isFinite(lat) || !Number.isFinite(lng) || !inKorea(lat, lng)) return null;
+  const phone = [d.phone, d.virtualPhone]
+    .map((v) => clean(v, 20))
+    .find((v): v is string => !!v && PHONE_RE.test(v)) ?? null;
+  const instagram =
+    [d.homepages?.repr?.url, ...(d.homepages?.etc ?? []).map((e) => e?.url)]
+      .map(instagramHandle)
+      .find((v): v is string => !!v) ?? null;
   return {
     placeId: id,
     name: clean(d.name, 100),
@@ -206,6 +269,9 @@ async function lookupPlace(id: string): Promise<NaverPlaceResult | null> {
     lat,
     lng,
     url: `https://map.naver.com/p/entry/place/${id}`,
+    phone,
+    instagram,
+    hours: hoursFromNaver(d.newBusinessHours?.[0]),
   };
 }
 
@@ -271,6 +337,9 @@ export async function lookupNaverPlace(input: string): Promise<NaverPlaceLookup>
           lat: g.lat,
           lng: g.lng,
           url: placeId ? `https://map.naver.com/p/entry/place/${placeId}` : null,
+          phone: null,
+          instagram: null,
+          hours: null,
         },
       };
     }

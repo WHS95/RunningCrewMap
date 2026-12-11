@@ -36,6 +36,12 @@ import { StorePhotosUpload, type StorePhotoSlot } from "./StorePhotosUpload";
 import CrewLocationPickerMap from "@/components/map/CrewLocationPickerMap";
 import { LogoCropDialog } from "@/components/dialog/LogoCropDialog";
 import { lookupNaverPlaceAction } from "@/app/actions/naverPlace";
+import { BusinessHoursEditor } from "./BusinessHoursEditor";
+import {
+  composeBusinessHours,
+  emptyHoursDraft,
+  type BusinessHoursDraft,
+} from "@/lib/store/businessHours";
 import type { NaverPlaceResult } from "@/lib/server/naverPlace";
 import { KickerLabel } from "@/components/design/cartographic";
 
@@ -98,7 +104,7 @@ const STEPS: StepDef[] = [
   },
   {
     title: "매장 위치",
-    hint: "네이버 지도 링크를 붙여 넣으면 주소와 핀이 바로 채워져요. 링크가 없으면 주소를 검색하거나 지도에서 핀을 옮겨 주세요.",
+    hint: "네이버 지도 링크를 붙여 넣으면 주소 · 핀에 연락처 · 영업시간까지 채워져요. 링크가 없으면 주소를 검색하거나 지도에서 핀을 옮겨 주세요.",
     fields: ["main_address", "detail_address"],
   },
   {
@@ -171,6 +177,12 @@ export function StoreRegisterForm() {
       league_listing: true,
     },
   });
+
+  // 영업시간 초안 — 단계를 오가도 남도록 여기서 들고, 바뀔 때마다 business_hours 글로 만든다.
+  const [hours, setHours] = useState<BusinessHoursDraft>(emptyHoursDraft);
+  useEffect(() => {
+    setValue("business_hours", composeBusinessHours(hours), { shouldDirty: true });
+  }, [hours, setValue]);
 
   // Coordinates locked in from the map picker. main_address is the source
   // of truth in form state; coords are committed when the user moves the pin
@@ -394,11 +406,26 @@ export function StoreRegisterForm() {
             errors={errors}
             initialCoords={coords}
             onImported={(place) => {
+              const filled: string[] = [];
               // 이름은 사장님이 쓴 값을 지킨다(네이버 표기와 다를 수 있다). 링크 칸만 비었을 때 채운다.
               if (!getValues("name")?.trim() && place.name)
                 setValue("name", place.name, { shouldValidate: true, shouldDirty: true });
               if (!getValues("naver_map_url") && place.url)
                 setValue("naver_map_url", place.url, { shouldValidate: true, shouldDirty: true });
+              // 연락처 · 인스타그램 · 영업시간도 비어 있을 때만 채운다(6단계에서 고칠 수 있다).
+              if (!getValues("contact")?.trim() && place.phone) {
+                setValue("contact", place.phone, { shouldValidate: true, shouldDirty: true });
+                filled.push("연락처");
+              }
+              if (!getValues("instagram")?.trim() && place.instagram) {
+                setValue("instagram", `@${place.instagram}`, { shouldValidate: true, shouldDirty: true });
+                filled.push("인스타그램");
+              }
+              if (place.hours && !composeBusinessHours(hours)) {
+                setHours(place.hours);
+                filled.push("영업시간");
+              }
+              return filled;
             }}
             onCommit={(loc) => {
               setCoords({ lat: loc.lat, lng: loc.lng });
@@ -513,11 +540,7 @@ export function StoreRegisterForm() {
 
         {step === 5 && (
           <div className="space-y-4">
-            <BusinessHoursField
-              onChange={(composed) =>
-                setValue("business_hours", composed, { shouldDirty: true })
-              }
-            />
+            <BusinessHoursEditor value={hours} onChange={setHours} />
             <ValidatedField
               name="contact"
               label="연락처"
@@ -790,7 +813,8 @@ interface AddressStepProps {
   register: ReturnType<typeof useForm<FormValues>>["register"];
   errors: FieldErrors<FormValues>;
   initialCoords: { lat: number; lng: number } | null;
-  onImported: (place: NaverPlaceResult) => void;
+  /** 함께 채운 칸 이름들(연락처 · 인스타그램 · 영업시간)을 돌려준다. */
+  onImported: (place: NaverPlaceResult) => string[];
   onCommit: (loc: {
     lat: number;
     lng: number;
@@ -809,7 +833,7 @@ function AddressStep({
 }: AddressStepProps) {
   const [link, setLink] = useState("");
   const [importing, setImporting] = useState(false);
-  const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string; extra?: string } | null>(null);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchErr, setSearchErr] = useState<string | null>(null);
@@ -836,10 +860,11 @@ function AddressStep({
       const p = res.place;
       setPin({ lat: p.lat, lng: p.lng, address: p.address });
       onCommit({ lat: p.lat, lng: p.lng, main_address: p.address });
-      onImported(p);
+      const filled = onImported(p);
       setImportMsg({
         ok: true,
         text: `${p.name ? `${p.name} · ` : ""}${p.address}`,
+        extra: filled.length ? `${filled.join(" · ")}도 6단계에 채워 뒀어요.` : undefined,
       });
     } catch {
       setImportMsg({ ok: false, text: "네트워크 오류로 불러오지 못했어요. 다시 시도해 주세요." });
@@ -936,7 +961,9 @@ function AddressStep({
             }
           >
             {importMsg.ok && <Check className="w-3 h-3 mt-[1px] shrink-0" strokeWidth={2.5} />}
-            {importMsg.ok ? `불러왔어요: ${importMsg.text} · 아래 지도에서 핀을 확인해 주세요.` : importMsg.text}
+            {importMsg.ok
+              ? `불러왔어요: ${importMsg.text} · 아래 지도에서 핀을 확인해 주세요.${importMsg.extra ? ` ${importMsg.extra}` : ""}`
+              : importMsg.text}
           </p>
         )}
       </div>
@@ -1030,197 +1057,6 @@ function AddressStep({
           className={inputCls}
         />
       </ValidatedField>
-    </div>
-  );
-}
-
-const DAYS = ["월", "화", "수", "목", "금", "토", "일"] as const;
-type DayKey = (typeof DAYS)[number];
-
-function summarizeDays(selected: DayKey[]): string {
-  if (selected.length === 0) return "";
-  if (selected.length === 7) return "매일";
-  // Preserve calendar order (월→일) regardless of click order.
-  const ordered = DAYS.filter((d) => selected.includes(d));
-  // Detect contiguous runs (e.g. 월·화·수 → 월–수)
-  const runs: DayKey[][] = [];
-  let cur: DayKey[] = [];
-  ordered.forEach((d) => {
-    const idx = DAYS.indexOf(d);
-    const last = cur[cur.length - 1];
-    if (!last || DAYS.indexOf(last) === idx - 1) {
-      cur.push(d);
-    } else {
-      runs.push(cur);
-      cur = [d];
-    }
-  });
-  if (cur.length) runs.push(cur);
-  return runs
-    .map((run) =>
-      run.length >= 3 ? `${run[0]}–${run[run.length - 1]}` : run.join("·")
-    )
-    .join("·");
-}
-
-function composeBusinessHours(
-  days: DayKey[],
-  open: string,
-  close: string,
-  note: string
-): string {
-  const parts: string[] = [];
-  const daySummary = summarizeDays(days);
-  if (daySummary && open && close) {
-    parts.push(`${daySummary} ${open}–${close}`);
-  } else if (daySummary) {
-    parts.push(daySummary);
-  } else if (open && close) {
-    parts.push(`${open}–${close}`);
-  }
-  const trimmedNote = note.trim();
-  if (trimmedNote) parts.push(trimmedNote);
-  return parts.join(" · ");
-}
-
-function BusinessHoursField({
-  onChange,
-}: {
-  onChange: (composed: string) => void;
-}) {
-  const [days, setDays] = useState<DayKey[]>([]);
-  const [openTime, setOpenTime] = useState("09:00");
-  const [closeTime, setCloseTime] = useState("18:00");
-  const [note, setNote] = useState("");
-
-  useEffect(() => {
-    onChange(composeBusinessHours(days, openTime, closeTime, note));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [days, openTime, closeTime, note]);
-
-  const toggleDay = (d: DayKey) =>
-    setDays((prev) =>
-      prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]
-    );
-
-  const allSelected = days.length === 7;
-  const weekdaysSelected =
-    days.length === 5 &&
-    (["월", "화", "수", "목", "금"] as DayKey[]).every((d) =>
-      days.includes(d)
-    );
-
-  return (
-    <div className="space-y-3">
-      <div className="space-y-1.5">
-        <label className="text-[13px] font-semibold text-cart-ink">
-          영업 요일 (선택)
-        </label>
-        <div className="flex flex-row flex-nowrap gap-1.5 w-full">
-          {DAYS.map((d) => {
-            const active = days.includes(d);
-            const isWeekend = d === "토" || d === "일";
-            return (
-              <button
-                key={d}
-                type="button"
-                onClick={() => toggleDay(d)}
-                className={`h-9 flex-1 basis-0 min-w-0 rounded-md border text-sm transition-colors ${
-                  active
-                    ? "border-[hsl(var(--lime))] bg-[hsl(var(--lime))] text-[hsl(var(--lime-foreground))]"
-                    : "border-cart-rule text-cart-ink-60"
-                } ${isWeekend && !active ? "text-red-400" : ""}`}
-              >
-                {d}
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex flex-wrap gap-1.5 pt-1">
-          <button
-            type="button"
-            onClick={() => setDays(allSelected ? [] : [...DAYS])}
-            className="px-2.5 py-1 rounded-md border border-cart-rule text-[11px] tracking-[0.18em] text-cart-ink-60"
-          >
-            {allSelected ? "전체 해제" : "매일"}
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setDays(
-                weekdaysSelected
-                  ? []
-                  : (["월", "화", "수", "목", "금"] as DayKey[])
-              )
-            }
-            className="px-2.5 py-1 rounded-md border border-cart-rule text-[11px] tracking-[0.18em] text-cart-ink-60"
-          >
-            평일
-          </button>
-          <button
-            type="button"
-            onClick={() => setDays(["토", "일"])}
-            className="px-2.5 py-1 rounded-md border border-cart-rule text-[11px] tracking-[0.18em] text-cart-ink-60"
-          >
-            주말
-          </button>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <label className="text-[13px] font-semibold text-cart-ink">
-            오픈
-          </label>
-          <input
-            type="time"
-            value={openTime}
-            onChange={(e) => setOpenTime(e.target.value)}
-            className={inputCls}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <label className="text-[13px] font-semibold text-cart-ink">
-            마감
-          </label>
-          <input
-            type="time"
-            value={closeTime}
-            onChange={(e) => setCloseTime(e.target.value)}
-            className={inputCls}
-          />
-        </div>
-      </div>
-
-      <div className="space-y-1.5">
-        <label className="text-[13px] font-semibold text-cart-ink">
-          비고 · 예외 (선택)
-        </label>
-        <textarea
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          rows={2}
-          placeholder="예: 격주 화요일 휴무, 공휴일 휴무, 매월 첫째 주 월요일 휴무"
-          className={inputCls}
-        />
-        <p className="text-[11px] text-cart-ink-40">
-          요일/시간으로 표현하기 어려운 휴무 패턴이나 변동 사항을 자유롭게 적어
-          주세요.
-        </p>
-      </div>
-
-      <div className="rounded-md border border-cart-rule/60 bg-cart-paper/40 px-3 py-2">
-        <p className="text-[11px] tracking-[0.18em] text-cart-ink-40">
-          미리보기
-        </p>
-        <p className="text-sm text-cart-ink mt-1 break-keep">
-          {composeBusinessHours(days, openTime, closeTime, note) || (
-            <span className="text-cart-ink-40">
-              아직 입력된 영업시간이 없어요
-            </span>
-          )}
-        </p>
-      </div>
     </div>
   );
 }
