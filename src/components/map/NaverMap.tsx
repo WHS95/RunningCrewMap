@@ -112,6 +112,9 @@ interface IndividualMarker {
 
 type MarkerData = ClusterMarker | IndividualMarker;
 
+// stores 를 안 넘겼을 때의 기본값 — 렌더마다 새 [] 가 되지 않게.
+const NO_STORES: Store[] = [];
+
 export default function NaverMap({
   width,
   height,
@@ -121,7 +124,7 @@ export default function NaverMap({
   selectedCrew: externalSelectedCrew,
   onMapLoad,
   onCrewSelect,
-  stores = [],
+  stores = NO_STORES,
   selectedStore: externalSelectedStore,
   onStoreSelect,
 }: NaverMapProps) {
@@ -138,12 +141,15 @@ export default function NaverMap({
   const [visibleCrews, setVisibleCrews] = useState<Crew[]>([]);
   const [isListOpen, setIsListOpen] = useState(false);
   const [isMapReady, setIsMapReady] = useState(false);
-  const [isZooming, setIsZooming] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const markersCreatedRef = useRef(false);
   // 이미지 캐시 상태 저장용 ref 추가
   const imageCache = useRef<Record<string, HTMLImageElement>>({});
   const refreshDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 크루 마커 생성 세대 — 새로 그리기 시작하면 이전 배치(setTimeout)는 멈춘다.
+  const markerGenRef = useRef(0);
+  // 지금 크루 마커가 어떤 crews 배열로 그려졌는지(배열이 바뀌면 다시 그린다).
+  const markersCrewsRef = useRef<Crew[] | null>(null);
   const lastRefreshZoomRef = useRef<number | null>(null);
   const lastRefreshBoundsRef = useRef<{
     minLat: number;
@@ -505,12 +511,16 @@ export default function NaverMap({
         return [];
       }
 
-      let createdMarkers: naver.maps.Marker[] = [];
+      // 모든 배치를 이 배열 하나에 쌓는다 — 호출한 쪽(markersRef)이 같은 배열을 들고 있어야
+      // 다음 새로 그리기 때 두 번째 배치부터의 마커도 지울 수 있다(예전엔 새 배열로 바꿔 끼워 새어 나갔다).
+      const createdMarkers: naver.maps.Marker[] = [];
       let currentIndex = 0;
+      const gen = ++markerGenRef.current;
 
       const createNextBatch = () => {
-        // 배치 생성 중에도 API 상태 재확인
+        // 배치 생성 중에도 API 상태 재확인. 그사이 새로 그리기가 시작됐으면 멈춘다.
         if (
+          gen !== markerGenRef.current ||
           currentIndex >= markerData.length ||
           !mapInstanceRef.current ||
           !window.naver ||
@@ -593,7 +603,7 @@ export default function NaverMap({
             return marker;
           });
 
-          createdMarkers = [...createdMarkers, ...batchMarkers];
+          createdMarkers.push(...batchMarkers);
           currentIndex = endIndex;
 
           // 다음 배치 생성
@@ -700,7 +710,23 @@ export default function NaverMap({
 
     lastRefreshZoomRef.current = currentZoom;
     lastRefreshBoundsRef.current = currentBoundsBox;
+    markersCrewsRef.current = crews;
   }, [crews, clusterCrews, createMarkersWithClustering, updateVisibleCrews]);
+
+  // 지도 만들기 effect 는 한 번만 돈다. 그 안의 이벤트 리스너는 이 ref 로 최신 함수를 부른다
+  // (예전엔 이 함수들을 의존성에 넣어, 크루 목록·레이어·줌 상태가 바뀔 때마다 지도를 통째로 새로 만들었다).
+  const refreshMarkersRef = useRef(refreshMarkers);
+  const onMapLoadRef = useRef(onMapLoad);
+  useEffect(() => {
+    refreshMarkersRef.current = refreshMarkers;
+    onMapLoadRef.current = onMapLoad;
+  }, [refreshMarkers, onMapLoad]);
+  // 지도를 만들 때 쓰는 중심 · 줌(SDK 를 받은 뒤 만들므로 그때의 최신 값). 만든 뒤 중심이
+  // 바뀌면 아래 effect 가 setCenter 한다.
+  const initialViewRef = useRef({ lat: initialCenter.lat, lng: initialCenter.lng, zoom: initialZoom });
+  useEffect(() => {
+    initialViewRef.current = { lat: initialCenter.lat, lng: initialCenter.lng, zoom: initialZoom };
+  }, [initialCenter.lat, initialCenter.lng, initialZoom]);
 
   // 마커 초기화 - 클러스터링 적용
   const initializeMarkers = useCallback(() => {
@@ -742,9 +768,7 @@ export default function NaverMap({
       console.error(
         "❌ NEXT_PUBLIC_RUN_NAVER_CLIENT_ID 환경변수가 설정되지 않았습니다."
       );
-      if (onMapLoad) {
-        onMapLoad();
-      }
+      onMapLoadRef.current?.();
       return;
     }
 
@@ -775,9 +799,7 @@ export default function NaverMap({
         console.error(errorMessage);
 
         // 인증 실패 시에도 로딩 완료 처리하여 무한 로딩 방지
-        if (onMapLoad) {
-          onMapLoad();
-        }
+        onMapLoadRef.current?.();
 
         // 개발 환경에서만 상세 알림 표시
         if (process.env.NODE_ENV === "development") {
@@ -795,10 +817,10 @@ export default function NaverMap({
       // 개선된 지도 옵션 설정
       const mapOptions = {
         center: new window.naver.maps.LatLng(
-          initialCenter.lat,
-          initialCenter.lng
+          initialViewRef.current.lat,
+          initialViewRef.current.lng
         ),
-        zoom: initialZoom,
+        zoom: initialViewRef.current.zoom,
         minZoom: 7,
         maxZoom: 21,
         zoomControl: false,
@@ -828,23 +850,20 @@ export default function NaverMap({
       } catch (error) {
         console.error("지도 초기화 중 오류 발생:", error);
         // 지도 초기화 실패 시에도 onMapLoad 호출
-        if (onMapLoad) {
-          onMapLoad();
-        }
+        onMapLoadRef.current?.();
         return;
       }
 
       // 안전장치: 지도가 로드된 후 5초 내에 마커 초기화가 완료되지 않으면 강제로 로드 완료 처리
       const mapLoadTimer = setTimeout(() => {
-        if (onMapLoad && !markersCreatedRef.current) {
+        if (!markersCreatedRef.current) {
           console.log("Map load timeout - force completing");
-          onMapLoad();
+          onMapLoadRef.current?.();
         }
       }, 5000);
 
       // 줌 시작 시 마커 숨김 (드래그로 인한 줌만)
       window.naver.maps.Event.addListener(mapInstance, "zoom_start", () => {
-        setIsZooming(true);
         toggleMarkers(false); // 마커 숨김
       });
 
@@ -854,8 +873,7 @@ export default function NaverMap({
           clearTimeout(refreshDebounceRef.current);
         }
         refreshDebounceRef.current = setTimeout(() => {
-          refreshMarkers();
-          setIsZooming(false);
+          refreshMarkersRef.current();
           refreshDebounceRef.current = null;
         }, 350);
       });
@@ -871,7 +889,7 @@ export default function NaverMap({
           clearTimeout(refreshDebounceRef.current);
         }
         refreshDebounceRef.current = setTimeout(() => {
-          refreshMarkers();
+          refreshMarkersRef.current();
           refreshDebounceRef.current = null;
         }, 350);
       });
@@ -931,9 +949,7 @@ export default function NaverMap({
           console.error("3. 클라이언트 ID 및 도메인 설정");
 
           // 최종 실패 시에도 onMapLoad 호출하여 무한 로딩 방지
-          if (onMapLoad) {
-            onMapLoad();
-          }
+          onMapLoadRef.current?.();
         }
       };
 
@@ -986,15 +1002,26 @@ export default function NaverMap({
       setIsMapReady(false);
       markersCreatedRef.current = false;
     };
-  }, [
-    initialCenter.lat,
-    initialCenter.lng,
-    initialZoom,
-    refreshMarkers,
-    toggleMarkers,
-    isZooming,
-    onMapLoad,
-  ]);
+    // 한 번만 만든다 — 콜백은 ref 로 부르고, 중심 이동은 아래 effect 가 맡는다.
+  }, [toggleMarkers]);
+
+  // 위치를 받아 중심이 바뀌면 지도를 새로 만들지 않고 옮기기만 한다.
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || typeof window === "undefined" || !window.naver?.maps) return;
+    const c = map.getCenter() as naver.maps.LatLng;
+    if (Math.abs(c.lat() - initialCenter.lat) < 1e-7 && Math.abs(c.lng() - initialCenter.lng) < 1e-7) return;
+    map.setCenter(new window.naver.maps.LatLng(initialCenter.lat, initialCenter.lng));
+    if (markersCreatedRef.current) refreshMarkersRef.current();
+  }, [initialCenter.lat, initialCenter.lng, isMapReady]);
+
+  // 크루 목록(필터 · 레이어)이 바뀌면 크루 마커만 다시 그린다.
+  useEffect(() => {
+    if (!isMapReady || !markersCreatedRef.current) return;
+    if (markersCrewsRef.current === crews) return;
+    lastRefreshBoundsRef.current = null; // 겹침 95% 건너뛰기를 끄고 반드시 다시 그린다
+    refreshMarkers();
+  }, [crews, isMapReady, refreshMarkers]);
 
   // 지도가 준비되면 마커 초기화 (한 번만)
   useEffect(() => {
