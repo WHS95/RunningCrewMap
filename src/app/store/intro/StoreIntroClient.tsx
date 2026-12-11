@@ -4,6 +4,7 @@
 // 2026-12-11: 앱 시안이 목록 → 지도로 바뀌어 폰 첫 화면을 지도(핀 → 아래 카드 → 상세)로 바꿨다.
 //   입력 칸(우리 매장 넣어 보기)은 뺐다 — 넣어 보는 건 마음에 들었을 때 /store/register 에서 한다.
 // 원본 시안: claude.ai artifact NFNHccB1mZjL5dy2m2hx7g 보드 2 지도 · 3 상세 · 4 혜택 사용 · 6 사용 완료.
+// 2026-12-11: 매장 상세는 시안처럼 위에 매장 정보, 아래에 「혜택 · 지도」 탭 — 지도를 보려고 끝까지 내리지 않게.
 // 서버 호출 · 저장 없음. 앱 화면 조각(매장 카드 · 혜택 카드)은 등록 양식 미리보기와 같은 컴포넌트를 쓴다.
 
 import { useEffect, useRef, useState } from "react";
@@ -153,6 +154,7 @@ export function StoreIntroClient() {
   const [tips, setTips] = useState({ map: true, detail: true, use: true });
   const [toast, setToast] = useState("");
   const [doneAt, setDoneAt] = useState<Date | null>(null);
+  const [detailTab, setDetailTab] = useState<"offers" | "map">("offers");
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -181,6 +183,7 @@ export function StoreIntroClient() {
     setMyLoc(false);
     setPin("");
     setToast("");
+    setDetailTab("offers");
     setTips({ map: true, detail: true, use: true });
   }
 
@@ -288,6 +291,7 @@ export function StoreIntroClient() {
                   onClick={() => {
                     setTips((t) => ({ ...t, map: false }));
                     setOi(0);
+                    setDetailTab("offers");
                     go("detail");
                   }}
                 />
@@ -335,37 +339,7 @@ export function StoreIntroClient() {
           </div>
         </div>
       </div>
-      <div style={{ paddingTop: 24, display: "flex", flexDirection: "column", gap: 4 }}>
-        <h2 style={{ margin: 0, padding: "0 4px", fontSize: 17, lineHeight: "24px" }}>
-          혜택 {cur.offers.length}개
-        </h2>
-        <div className={s.sub} style={{ fontSize: 13 }}>
-          혜택과 조건은 매장이 정해요. 매장에 도착한 뒤에 눌러 주세요.
-        </div>
-      </div>
-      <div style={{ paddingTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
-        {cur.offers.map((o, i) => (
-          <div key={i} style={{ display: "contents" }}>
-            <AppOfferCard
-              offer={o}
-              buttonClassName={i === 0 && tips.detail ? s.ring : undefined}
-              onUse={() => {
-                setTips((t) => ({ ...t, detail: false }));
-                setOi(i);
-                setPin("");
-                setScreen("use");
-              }}
-            />
-            {i === 0 && tips.detail && (
-              <div className={s.tip} role="note" style={{ marginTop: 0 }}>
-                매장에 온 크루원이 이 버튼을 눌러요
-                <small>눌러 보세요</small>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      <div className={s.rows}>
+      <div className={s.rows} style={{ paddingTop: 8 }}>
         <div>
           <span>영업 시간</span>
           <span>{cur.hours}</span>
@@ -374,31 +348,96 @@ export function StoreIntroClient() {
           <span>주소</span>
           <span>{cur.hood} ○○로 00, 1층</span>
         </div>
-      </div>
-      <div className={s.mapbox}>
-        <MapSketch name={cur.name} />
-        <div className={s.mapbtns}>
-          <button type="button" onClick={() => setToast("실제 앱에서는 네이버 지도가 매장 위치로 열려요.")}>
-            <span className={s.nv} aria-hidden="true">
-              N
-            </span>
-            네이버 지도
-          </button>
-          <button type="button" onClick={() => setToast("실제 앱에서는 카카오맵이 매장 위치로 열려요.")}>
-            <span className={s.kk} aria-hidden="true">
-              K
-            </span>
-            카카오맵
-          </button>
-        </div>
-        <div className={s.maphint}>누르면 길찾기 앱으로 넘어가요. 내 위치는 런하우스가 아니라 그 앱이 써요.</div>
-      </div>
-      <div className={s.rows}>
         <div>
           <span>인스타그램</span>
           <span style={{ color: "var(--lime)", fontWeight: 700 }}>@○○</span>
         </div>
       </div>
+      <div
+        className={s.tabs}
+        role="tablist"
+        aria-label="매장 정보"
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          e.preventDefault();
+          const next = detailTab === "offers" ? "map" : "offers";
+          setDetailTab(next);
+          document.getElementById(`intro-tab-${next}`)?.focus();
+        }}
+      >
+        <button
+          type="button"
+          role="tab"
+          id="intro-tab-offers"
+          aria-controls="intro-panel-offers"
+          aria-selected={detailTab === "offers"}
+          tabIndex={detailTab === "offers" ? 0 : -1}
+          onClick={() => setDetailTab("offers")}
+        >
+          혜택 {cur.offers.length}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="intro-tab-map"
+          aria-controls="intro-panel-map"
+          aria-selected={detailTab === "map"}
+          tabIndex={detailTab === "map" ? 0 : -1}
+          onClick={() => setDetailTab("map")}
+        >
+          지도
+        </button>
+      </div>
+      {detailTab === "offers" ? (
+        <div role="tabpanel" id="intro-panel-offers" aria-labelledby="intro-tab-offers">
+          <div className={s.sub} style={{ fontSize: 13, paddingTop: 14 }}>
+            혜택과 조건은 매장이 정해요. 매장에 도착한 뒤에 눌러 주세요.
+          </div>
+          <div style={{ paddingTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+            {cur.offers.map((o, i) => (
+              <div key={i} style={{ display: "contents" }}>
+                <AppOfferCard
+                  offer={o}
+                  buttonClassName={i === 0 && tips.detail ? s.ring : undefined}
+                  onUse={() => {
+                    setTips((t) => ({ ...t, detail: false }));
+                    setOi(i);
+                    setPin("");
+                    setScreen("use");
+                  }}
+                />
+                {i === 0 && tips.detail && (
+                  <div className={s.tip} role="note" style={{ marginTop: 0 }}>
+                    매장에 온 크루원이 이 버튼을 눌러요
+                    <small>눌러 보세요</small>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div role="tabpanel" id="intro-panel-map" aria-labelledby="intro-tab-map" style={{ paddingTop: 12 }}>
+          <div className={s.mapbox}>
+            <MapSketch name={cur.name} />
+            <div className={s.mapbtns}>
+              <button type="button" onClick={() => setToast("실제 앱에서는 네이버 지도가 매장 위치로 열려요.")}>
+                <span className={s.nv} aria-hidden="true">
+                  N
+                </span>
+                네이버 지도
+              </button>
+              <button type="button" onClick={() => setToast("실제 앱에서는 카카오맵이 매장 위치로 열려요.")}>
+                <span className={s.kk} aria-hidden="true">
+                  K
+                </span>
+                카카오맵
+              </button>
+            </div>
+            <div className={s.maphint}>누르면 길찾기 앱으로 넘어가요. 내 위치는 런하우스가 아니라 그 앱이 써요.</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 
