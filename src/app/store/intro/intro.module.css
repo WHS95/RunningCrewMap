@@ -312,6 +312,32 @@
   line-height: 21px;
   overflow-wrap: anywhere;
 }
+/* 매장 상세 탭(혜택 · 지도) */
+.tabs {
+  margin-top: 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  box-shadow: inset 0 -1px 0 var(--div);
+}
+.tabs button {
+  height: 48px;
+  border: 0;
+  background: transparent;
+  color: var(--fg3);
+  font: inherit;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tabs button[aria-selected="true"] {
+  color: var(--fg);
+  box-shadow: inset 0 -2px 0 var(--fg);
+}
+.tabs button:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: -2px;
+}
 .mapbox {
   margin-top: 4px;
   border-radius: 16px;
