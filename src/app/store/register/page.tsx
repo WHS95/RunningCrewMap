@@ -29,7 +29,7 @@ export default function StoreRegisterPage() {
       >
         <span className="min-w-0 text-[13px] text-cart-ink-60">
           <span className="block font-semibold text-cart-ink">앱에서 어떻게 보이는지 먼저 보기</span>
-          매장 이름과 혜택을 넣어 보면 앱 화면이 바로 바뀌어요.
+          러너가 지도에서 매장을 찾고 혜택을 쓰는 화면을 눌러 볼 수 있어요.
         </span>
         <span className="shrink-0 text-[12px] text-[hsl(var(--lime))]">체험 →</span>
       </Link>

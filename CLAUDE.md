@@ -76,7 +76,7 @@ Public pages (root `/`, `/map`, etc.) read crews through the **server** path. Th
 - 쓰기: 등록은 `registerStore`(`src/app/actions/store.ts`) 한 요청 안에서 stores insert(+`league_listing`·`region_*`·혜택에서 만든 `verification_method`·`reward_description`) → 위치·사진 → 혜택 → 확인 번호, 실패하면 stores 삭제(CASCADE). 수정은 `updateStoreLeagueSettings`(`src/app/actions/storeLeague.ts`). 권한 헬퍼는 `src/lib/server/storeAuth.ts`(서명 관리자 · PIN 세션 · edit_token) — `"use server"` 파일에 권한 없는 export 를 두지 않는다.
 - B 이후 stores SELECT 는 열 허용 목록이다. 공개 열(`league_listing`·`region_*`) GRANT 는 `migrations/2026-12-07-store-offers-for-league.sql` 에 있다 — **B 를 (다시) 돌리면 이 파일도 다시 돌린다.** `confirm_code_set_at` 은 공개하지 않는다.
 - 공개 화면의 혜택은 `loadActiveOffersByStore()` 로 따로 읽어 `Store.offers` 에 붙인다(실패해도 매장 목록은 나온다). 혜택이 있으면 상세에서 옛 「인증 방법 · 혜택」 칸 대신 혜택 카드를 보여 준다.
-- 사장님 소개 · 체험 `/store/intro`(서버 호출 없음). 앱 화면 조각은 `src/components/store/appPreview/` — 등록 양식의 「앱에서 이렇게 보여요」와 같이 쓴다. 숫자(크루 81곳 · 1,775명)는 2026.12.07 운영 조회값 고정.
+- 사장님 소개 · 체험 `/store/intro`(서버 호출 없음). 2026-12-11부터 폰 첫 화면은 앱 시안의 지도(핀 → 아래 카드 → 상세 → 혜택 사용 → 완료)이고 입력 칸은 없다 — 매장 정보 입력은 `/store/register` 에서만 한다. 앱 화면 조각은 `src/components/store/appPreview/` — 등록 양식의 「앱에서 이렇게 보여요」와 같이 쓴다. 숫자(크루 81곳 · 1,775명)는 2026.12.07 운영 조회값 고정.
 - 시·도 · 시·군·구 표기는 `src/lib/store/region.ts`(리그 앱 `crew_places` 와 같음). 매장 상세 지도는 매장 핀만(러너 위치 안 씀) + 네이버 지도 · 카카오맵 링크(`src/lib/store/mapLinks.ts`).
 
 `RECORDS_CACHE_TAG`("records", `src/lib/server/records.ts`): 기록 각인 도메인. 승인·반려·기록장 공개 설정·주문 상태 변경 시 `revalidateTag(RECORDS_CACHE_TAG)` + `revalidatePath("/record", "/record/hall")` (`revalidateRecordsCache`, `src/app/actions/record.ts`).

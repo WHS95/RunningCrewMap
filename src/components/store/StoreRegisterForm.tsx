@@ -700,8 +700,8 @@ export function StoreRegisterForm() {
                 <span>런하우스 리그 앱에도 소개</span>
               </label>
               <p className="pl-[26px] text-[12px] text-cart-ink-40">
-                승인되면 매장과 혜택이 런하우스 리그 앱에도 보여요. 크루 활동 지역이 같은 크루원에게
-                먼저 보여요(앱 「혜택」 메뉴는 곧 열려요). 매장 수정 화면에서 언제든 끌 수 있어요.
+                승인되면 매장과 혜택이 런하우스 리그 앱 「러너 환영 매장」 지도에도 보여요(곧
+                열려요). 매장 수정 화면에서 언제든 끌 수 있어요.
               </p>
             </div>
             <div className="rounded-lg bg-cart-paper px-3 py-3 text-[12px] leading-relaxed text-cart-ink-60">
