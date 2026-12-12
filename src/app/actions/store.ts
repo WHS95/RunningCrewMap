@@ -712,6 +712,8 @@ export interface StoreImagesPatch {
   logo?: { url: string; thumb_url: string | null } | null;
   removed_photo_urls?: string[];
   new_photo_urls?: string[];
+  /** 추가 사진 최종 순서(지운 뒤 · 새 사진 포함 URL 전부). 없으면 순서를 그대로 둔다. */
+  photo_order?: string[];
 }
 
 export async function updateStoreImages(
@@ -798,6 +800,33 @@ export async function updateStoreImages(
       newPhotos.map((u, i) => ({ store_id: storeId, photo_url: u, display_order: base + i }))
     );
     if (error) return { success: false, error: error.message };
+  }
+
+  // 순서 — 이 매장 사진 URL 과 정확히 같은 묶음일 때만 display_order 를 다시 매긴다.
+  if (Array.isArray(patch?.photo_order) && patch.photo_order.length > 0) {
+    const { data: now, error: nowErr } = await serverSupabase
+      .from("store_photos")
+      .select("photo_url")
+      .eq("store_id", storeId);
+    if (nowErr) return { success: false, error: nowErr.message };
+    const urls = ((now ?? []) as { photo_url: string }[]).map((r) => r.photo_url);
+    const order = patch.photo_order;
+    const sameSet =
+      order.length === urls.length &&
+      new Set(order).size === order.length &&
+      order.every((u) => urls.includes(u));
+    if (sameSet) {
+      for (let i = 0; i < order.length; i++) {
+        const { error } = await serverSupabase
+          .from("store_photos")
+          .update({ display_order: i })
+          .eq("store_id", storeId)
+          .eq("photo_url", order[i]);
+        if (error) return { success: false, error: error.message };
+      }
+    } else {
+      console.warn("[store] photo_order mismatch — 순서는 그대로 둔다", storeId);
+    }
   }
 
   await removePublicFiles("storePhotos", filesToRemove);

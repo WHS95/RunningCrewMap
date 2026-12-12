@@ -150,3 +150,72 @@ export function hoursFromNaver(src: NaverBusinessHour | null | undefined): Busin
     notes.push(src.freeText.replace(/\s+/g, " ").trim().slice(0, 200));
   return { week, note: notes.join("\n") };
 }
+
+// ----- 저장된 글 → 요일별 초안 (매장 수정 화면, 2026-12-12) -----
+//
+// composeBusinessHours 가 만든 글(「월–목·일 17:00–24:00」 「화 휴무」 「매일 24시간」 + 비고 줄)을 거꾸로 읽는다.
+// 읽지 못한 줄은 비고로 보낸다. exact 가 true 면 다시 만든 글이 저장된 글과 똑같다 —
+// 그때만 수정 화면이 요일별 입력을 바로 보여 준다(아니면 옛 글을 지우지 않게 글 칸으로 둔다).
+
+const DASH = "[–\\-~]";
+const TIME = "(\\d{1,2}:\\d{2})";
+const RANGE_RE = new RegExp(`^${TIME}\\s*${DASH}\\s*(다음\\s*날\\s*)?${TIME}$`);
+
+function padTime(v: string) {
+  const [h, m] = v.split(":");
+  return `${h.padStart(2, "0")}:${m}`;
+}
+
+function parseDays(src: string): WeekDay[] | null {
+  if (src === "매일") return [...WEEK_DAYS];
+  const out: WeekDay[] = [];
+  for (const part of src.split("·")) {
+    const range = part.split(/[–\-~]/);
+    const idx = range.map((d) => (WEEK_DAYS as readonly string[]).indexOf(d.trim()));
+    if (idx.some((i) => i < 0)) return null;
+    if (idx.length === 1) out.push(WEEK_DAYS[idx[0]]);
+    else if (idx.length === 2 && idx[0] < idx[1])
+      for (let i = idx[0]; i <= idx[1]; i++) out.push(WEEK_DAYS[i]);
+    else return null;
+  }
+  return out.length ? out : null;
+}
+
+function parseLabel(src: string): DayHours | null {
+  if (src === "휴무") return { closed: true, open: "", close: "" };
+  if (src === "24시간") return { closed: false, open: "00:00", close: "24:00" };
+  const m = RANGE_RE.exec(src);
+  if (!m) return null;
+  const open = padTime(m[1]);
+  const close = padTime(m[3]);
+  if (!isTime(open) || !isTime(close)) return null;
+  return { closed: false, open, close };
+}
+
+export function parseBusinessHours(text: string | null | undefined): {
+  draft: BusinessHoursDraft;
+  exact: boolean;
+} {
+  const src = (text ?? "").replace(/\r\n?/g, "\n").trim();
+  const draft = emptyHoursDraft();
+  if (!src) return { draft, exact: true };
+  const seen = new Set<WeekDay>();
+  const notes: string[] = [];
+  for (const raw of src.split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    const sp = line.indexOf(" ");
+    const days = sp > 0 ? parseDays(line.slice(0, sp)) : null;
+    const hours = days ? parseLabel(line.slice(sp + 1).trim()) : null;
+    if (!days || !hours || days.some((d) => seen.has(d))) {
+      notes.push(line);
+      continue;
+    }
+    for (const d of days) {
+      seen.add(d);
+      draft.week[d] = { ...hours };
+    }
+  }
+  draft.note = notes.join("\n");
+  return { draft, exact: composeBusinessHours(draft) === src };
+}

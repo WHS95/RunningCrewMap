@@ -1,5 +1,6 @@
 "use client";
 
+import { CSS_VARIABLES } from "@/lib/constants";
 import {
   StoreEditForm,
   type StoreEditInitial,
@@ -12,5 +13,5 @@ export function StoreEditClient({
   initial: StoreEditInitial;
   token: string | null;
 }) {
-  return <StoreEditForm storeId={initial.id} token={token} initial={initial} />;
+  return <StoreEditForm storeId={initial.id} token={token} initial={initial} canChangePin stickyTop={CSS_VARIABLES.HEADER_PADDING} />;
 }

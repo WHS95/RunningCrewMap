@@ -284,35 +284,56 @@ class StoreService {
   /**
    * 사진(대표·로고·추가) 수정. 텍스트·위치는 서버 액션 updateStoreByToken 이 맡는다.
    * token: 자가 수정 링크 토큰(없으면 매장 PIN 세션 또는 관리자 세션으로 인가).
+   * 돌려주는 값: 저장 뒤 사진 주소 — 수정 화면이 「저장된 상태」를 새로 잡는 데 쓴다.
    */
   async updateStore(
     id: string,
     input: UpdateStoreInput,
     token: string | null = null
-  ): Promise<void> {
+  ): Promise<{
+    main_image_url?: string | null;
+    logo_url?: string | null;
+    photo_urls?: string[];
+  }> {
     const patch: StoreImagesPatch = {};
+    const out: { main_image_url?: string | null; logo_url?: string | null; photo_urls?: string[] } = {};
     if (input.main_image) {
       patch.main_image_url = await this.uploadOne(id, input.main_image);
     } else if (input.remove_main_image) {
       patch.main_image_url = null;
     }
+    if (patch.main_image_url !== undefined) out.main_image_url = patch.main_image_url;
     if (input.logo) {
       const { url, thumbUrl } = await this.uploadLogoWithThumb(id, input.logo);
       patch.logo = { url, thumb_url: thumbUrl };
     } else if (input.remove_logo) {
       patch.logo = null;
     }
+    if (patch.logo !== undefined) out.logo_url = patch.logo?.url ?? null;
     if (input.removed_photo_urls && input.removed_photo_urls.length > 0) {
       patch.removed_photo_urls = input.removed_photo_urls;
     }
-    if (input.new_photos && input.new_photos.length > 0) {
-      const urls: string[] = [];
-      for (const f of input.new_photos) urls.push(await this.uploadOne(id, f));
-      patch.new_photo_urls = urls;
+    if (input.photos) {
+      // 보이는 순서대로 새 사진을 올리고, 기존 · 새 사진을 합친 최종 순서를 서버에 같이 보낸다.
+      const order: string[] = [];
+      const fresh: string[] = [];
+      for (const p of input.photos.slice(0, 6)) {
+        if (p.file) {
+          const u = await this.uploadOne(id, p.file);
+          fresh.push(u);
+          order.push(u);
+        } else if (p.url) {
+          order.push(p.url);
+        }
+      }
+      if (fresh.length > 0) patch.new_photo_urls = fresh;
+      patch.photo_order = order;
+      out.photo_urls = order;
     }
-    if (Object.keys(patch).length === 0) return;
+    if (Object.keys(patch).length === 0) return out;
     const res = await updateStoreImages(id, token, patch);
     if (!res.success) throw new Error(res.error ?? "사진 수정에 실패했습니다.");
+    return out;
   }
 
   // 어드민 전용 삭제 — 서버 액션(사진 파일 정리 + 캐시 무효화 포함)
