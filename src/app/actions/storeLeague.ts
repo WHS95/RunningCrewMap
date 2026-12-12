@@ -86,18 +86,6 @@ export async function updateStoreLeagueSettings(
   }
   const codeReady = !!code || (await hasConfirmCode(storeId));
 
-  // 앱에 소개하려면 켜진 할인 혜택과 확인 번호가 있어야 한다(직원이 혜택 사용을 확인할 번호).
-  // 할인 없이 러너 환영만 하는 매장은 앱 쪽 화면이 정해질 때까지 소개하지 않는다.
-  if (leagueListing && !hasActiveOffer(offers))
-    return {
-      success: false,
-      error: "런하우스 리그 앱에 소개하려면 켜 둔 할인 혜택이 하나 이상 있어야 해요.",
-    };
-  if (leagueListing && !codeReady)
-    return {
-      success: false,
-      error: "런하우스 리그 앱에 소개하려면 매장 확인 번호를 정해 주세요.",
-    };
   // 켜진 할인 혜택은 직원이 확인 번호로 사용을 확인한다 — 번호 없이 켤 수 없다.
   if (hasActiveOffer(offers) && !codeReady)
     return { success: false, error: "할인 혜택을 켜려면 매장 확인 번호를 정해 주세요." };
@@ -120,6 +108,14 @@ export async function updateStoreLeagueSettings(
   // 할인 혜택 또는 러너 편의 중 하나는 있어야 한다(2026-12-12). 둘 다 없던 옛 매장(직접 적은 글)은 그대로 둔다.
   if (!hasRunnerWelcome(offers, amenities) && (curOfferCount > 0 || curAmenities.length > 0))
     return { success: false, error: `${RUNNER_WELCOME_REQUIRED}.` };
+
+  // 리그 앱 소개(2026-12-13 사장님 결정): 할인 매장도, 할인 없이 러너 환영만 하는 매장도 소개한다 —
+  // 앱이 「할인 있음 / 러너 환영」 필터로 나눈다. 켜 둔 할인 혜택이나 러너 편의 중 하나는 있어야 한다.
+  if (leagueListing && !hasActiveOffer(offers) && cleanAmenities(amenities).length === 0)
+    return {
+      success: false,
+      error: "런하우스 리그 앱에 소개하려면 켜 둔 할인 혜택이나 러너 편의가 하나 이상 있어야 해요.",
+    };
 
   const sync = await syncStoreOffers(storeId, offers);
   if (sync.error) return { success: false, error: sync.error };

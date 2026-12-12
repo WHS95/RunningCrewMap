@@ -167,8 +167,9 @@ export async function registerStore(
     if (options?.pin && options.pin === confirmCode)
       return { success: false, error: "매장 확인 번호는 수정용 PIN과 다른 번호로 정해 주세요." };
   }
-  // 리그 앱 소개는 지금처럼 할인 혜택이 있어야 켠다(할인 없는 매장을 앱이 어떻게 보여 줄지 정하기 전까지).
-  const leagueListing = payload.league_listing === true && offers.length > 0;
+  // 리그 앱 소개는 할인 매장 · 할인 없이 러너 환영만 하는 매장 모두 켤 수 있다(2026-12-13 — 앱이 필터로 나눈다).
+  // 위의 hasRunnerWelcome 으로 혜택이나 편의 중 하나는 이미 있다.
+  const leagueListing = payload.league_listing === true;
   // 기존 웹 화면(매장 상세 · 목록)이 읽는 두 칸 — 혜택(없으면 편의)에서 서버가 만든다.
   const legacy = summarizeOffers(offers, amenities);
 

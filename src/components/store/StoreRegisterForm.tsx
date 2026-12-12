@@ -257,10 +257,10 @@ export function StoreRegisterForm() {
   }
 
   const offerMode = (useWatch({ control, name: "offer_mode" }) ?? "discount") as OfferMode;
-  // 마지막 단계 — 할인 없이 등록하면 매장 확인 번호 · 앱 소개가 없다(혜택 사용 확인 흐름이 없다).
+  // 마지막 단계 — 할인 없이 등록하면 매장 확인 번호가 없다(혜택 사용 확인 흐름이 없다). 앱 소개는 고를 수 있다.
   const current =
     step === 7 && offerMode === "welcome"
-      ? { ...STEPS[7], title: "수정용 PIN 정하기", hint: "매장 정보를 고칠 때 쓰는 번호 하나만 정해요." }
+      ? { ...STEPS[7], title: "수정용 PIN · 앱 소개", hint: "매장 정보를 고칠 때 쓰는 번호를 정하고, 리그 앱 소개를 골라 주세요." }
       : STEPS[step];
 
   /** 혜택 단계 — 할인이면 혜택 1~3개(항목 검사), 할인 없음이면 편의 1개 이상. */
@@ -283,6 +283,15 @@ export function StoreRegisterForm() {
   async function onNext() {
     setExtraErr(null);
     if (step === 4 && !checkOffersStep()) return;
+    // 연락처 · 인스타그램 둘 중 하나 — 객체 단위 refine 은 다른 단계 칸이 비어 있으면 돌지 않아서,
+    // 여기서 직접 확인한다(안 하면 마지막 단계에서 신청 버튼이 아무 말 없이 멈춘다).
+    if (step === 5) {
+      clearErrors("contact");
+      if (!getValues("contact")?.trim() && !getValues("instagram")?.trim()) {
+        setError("contact", { type: "custom", message: "연락처 또는 인스타그램 중 하나는 꼭 적어 주세요" });
+        return;
+      }
+    }
     const extra = current.validateExtra?.({ mainImage });
     if (extra) {
       setExtraErr(extra);
@@ -379,7 +388,7 @@ export function StoreRegisterForm() {
         offers,
         amenities: cleanAmenities(values.amenities),
         confirm_code: welcome ? undefined : values.confirm_code,
-        league_listing: welcome ? false : values.league_listing,
+        league_listing: values.league_listing,
       });
       // 표 쓰기 · 승인 대기 · PIN · 확인 번호 해싱 · 혜택 저장 · Discord 알림은
       // 서버 액션 registerStore 가 한 요청 안에서 처리한다.
@@ -812,7 +821,6 @@ export function StoreRegisterForm() {
               />
             </ValidatedField>
             )}
-            {offerMode === "discount" ? (
             <div className="space-y-1.5 rounded-lg border border-cart-rule p-3">
               <label className="flex items-start gap-2.5 text-[14px] font-semibold text-cart-ink">
                 <input
@@ -823,16 +831,12 @@ export function StoreRegisterForm() {
                 <span>런하우스 리그 앱에도 소개</span>
               </label>
               <p className="pl-[26px] text-[12px] text-cart-ink-40">
-                승인되면 매장과 혜택이 런하우스 리그 앱 「러너 환영 매장」 지도에도 보여요(곧
-                열려요). 매장 수정 화면에서 언제든 끌 수 있어요.
+                {offerMode === "discount"
+                  ? "승인되면 매장과 할인 혜택이 런하우스 리그 앱 「러너 환영 매장」 지도에도 보여요(곧 열려요)."
+                  : "승인되면 매장과 러너 편의가 런하우스 리그 앱 「러너 환영 매장」 지도에도 보여요(곧 열려요). 앱에서는 할인 매장과 나눠 볼 수 있어요."}{" "}
+                매장 수정 화면에서 언제든 끌 수 있어요.
               </p>
             </div>
-            ) : (
-              <p className="rounded-lg border border-cart-rule px-3 py-3 text-[12px] leading-relaxed text-cart-ink-60">
-                런하우스 리그 앱에는 아직 할인 혜택이 있는 매장만 소개돼요. 할인은 등록 뒤 매장 수정 화면에서
-                언제든 더할 수 있어요.
-              </p>
-            )}
             <div className="rounded-lg bg-cart-paper px-3 py-3 text-[12px] leading-relaxed text-cart-ink-60">
               <p className="font-semibold text-cart-ink">신청한 뒤에는</p>
               <ol className="mt-1 list-decimal space-y-0.5 pl-4">
