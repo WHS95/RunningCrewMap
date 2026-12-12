@@ -808,7 +808,7 @@ export async function updateStoreImages(
       .from("store_photos")
       .select("photo_url")
       .eq("store_id", storeId);
-    if (nowErr) return { success: false, error: nowErr.message };
+    if (nowErr) console.warn("[store] photo order read failed:", nowErr.message);
     const urls = ((now ?? []) as { photo_url: string }[]).map((r) => r.photo_url);
     const order = patch.photo_order;
     const sameSet =
@@ -822,7 +822,11 @@ export async function updateStoreImages(
           .update({ display_order: i })
           .eq("store_id", storeId)
           .eq("photo_url", order[i]);
-        if (error) return { success: false, error: error.message };
+        // 순서는 덜 중요하다 — 실패해도 파일 정리 · 캐시 무효화까지는 마친다.
+        if (error) {
+          console.warn("[store] photo order update failed:", error.message);
+          break;
+        }
       }
     } else {
       console.warn("[store] photo_order mismatch — 순서는 그대로 둔다", storeId);

@@ -171,10 +171,15 @@ function offersToInput(list: StoreOfferDraft[]): StoreOfferInput[] {
 }
 
 const isWeak = (v: string) => WEAK_4DIGIT_CODES.has(v);
-const urlOrEmpty = z
-  .string()
-  .trim()
-  .refine((v) => v === "" || /^https:\/\/[^\s]+\.[^\s]+/.test(v), "https:// 로 시작하는 주소를 넣어 주세요");
+/** 링크 칸 — 저장된 값과 같으면 검사하지 않는다(예전 http 링크가 있어도 다른 칸은 저장되게, 서버와 같은 규칙). */
+const urlOrEmpty = (savedValue: string) =>
+  z
+    .string()
+    .trim()
+    .refine(
+      (v) => v === "" || v === savedValue.trim() || /^https:\/\/[^\s]+\.[^\s]+/.test(v),
+      "https:// 로 시작하는 주소를 넣어 주세요"
+    );
 
 /** 서버 액션 오류 문구 — updateStoreByToken · updateStoreImages 는 권한 오류를 "unauthorized" 로 준다. */
 function errorText(e: string | undefined, fallback: string): string {
@@ -389,7 +394,7 @@ export function StoreEditForm({
           main_address: z.string().trim().min(2, "주소를 정확히 적어 주세요").max(200, "200자 이내로 적어 주세요"),
           detail_address: z.string().max(200, "200자 이내로 적어 주세요"),
           lat: z.number().refine((n) => n !== 0, "지도에서 매장 위치를 찍어 주세요"),
-          naver_map_url: urlOrEmpty,
+          naver_map_url: urlOrEmpty(saved.text.naver_map_url),
         })
         .safeParse({ ...loc, naver_map_url: v.naver_map_url });
     } else if (t === "hours") {
@@ -397,7 +402,7 @@ export function StoreEditForm({
         .object({
           contact: z.string().max(50, "50자 이내로 적어 주세요"),
           instagram: z.string().max(100, "100자 이내로 적어 주세요"),
-          event_post_url: urlOrEmpty,
+          event_post_url: urlOrEmpty(saved.text.event_post_url),
           business_hours: z.string().max(500, "영업시간은 500자 이내로 적어 주세요"),
         })
         .refine((x) => !!x.contact.trim() || !!x.instagram.trim(), {
@@ -747,7 +752,7 @@ export function StoreEditForm({
             value={mapValue}
             height={300}
             onChange={(next) =>
-              setLoc((l) => ({ ...l, lat: next.lat, lng: next.lng, main_address: next.address ?? "" }))
+              setLoc((l) => ({ ...l, lat: next.lat, lng: next.lng, main_address: next.address ?? l.main_address }))
             }
           />
           <Field label="주소 (자동 입력 · 수정 가능)" required error={errs.main_address ?? errs.lat}>
