@@ -14,6 +14,7 @@ import {
   codeMatchesStorePin,
   computeStoreRegion,
   hasConfirmCode,
+  loadStoreLeagueSettings,
   saveConfirmCode,
   syncStoreOffers,
 } from "@/lib/server/storeLeague";
@@ -21,6 +22,7 @@ import {
   StoreOffersEditSchema,
   offersDigest,
   summarizeOffers,
+  type StoreOffer,
   type StoreOfferInput,
 } from "@/lib/store/offers";
 import { revalidateStoresCache } from "./store";
@@ -39,7 +41,17 @@ export async function updateStoreLeagueSettings(
     /** 바꿀 때만. 빈 값이면 기존 번호를 그대로 둔다. */
     confirmCode?: string;
   }
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{
+  success: boolean;
+  error?: string;
+  /** 저장 뒤 DB 상태 — 새 혜택의 id 를 화면이 받아야 다시 저장할 때 중복으로 들어가지 않는다. */
+  saved?: {
+    offers: StoreOffer[];
+    league_listing: boolean;
+    has_confirm_code: boolean;
+    confirm_code_set_at: string | null;
+  };
+}> {
   const auth = await authorizeStoreEdit(storeId, token);
   if (!auth.ok)
     return {
@@ -111,7 +123,16 @@ export async function updateStoreLeagueSettings(
 
   await revalidateStoresCache();
   void notifyStoreLeagueEdit(storeId, offers, leagueListing, !!code, auth.isAdmin);
-  return { success: true };
+  const after = await loadStoreLeagueSettings(storeId);
+  return {
+    success: true,
+    saved: {
+      offers: after.offers,
+      league_listing: after.league_listing,
+      has_confirm_code: after.has_confirm_code,
+      confirm_code_set_at: after.confirm_code_set_at,
+    },
+  };
 }
 
 async function notifyStoreLeagueEdit(

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getStoreForEdit } from "@/app/actions/store";
 import { serverSupabase } from "@/lib/server/supabase";
@@ -9,7 +10,7 @@ import { StoreEditClient } from "./StoreEditClient";
 import SetPinForm from "./SetPinForm";
 
 export const runtime = "nodejs";
-// 수정 서버 액션(확인 번호 해시 · 사진 교체)이 Vercel 기본 10초를 넘지 않게.
+// 수정 서버 액션(확인 번호 해시 · 사진 교체 · PIN 해시)이 Vercel 기본 10초를 넘지 않게.
 export const maxDuration = 60;
 
 interface Props {
@@ -49,10 +50,26 @@ export default async function StoreEditPage({ params, searchParams }: Props) {
 
   return (
     <main
-      className="mx-auto max-w-2xl px-4 pt-6"
-      style={{ paddingBottom: CSS_VARIABLES.MOBILE_NAV_PADDING }}
+      className="mx-auto max-w-2xl px-4"
+      style={{
+        // 위에 고정 헤더(3.5rem)가 있다 — 예전에는 첫 칸이 헤더 밑에 가려졌다.
+        paddingTop: `calc(${CSS_VARIABLES.HEADER_PADDING} + 1rem)`,
+        paddingBottom: `calc(${CSS_VARIABLES.MOBILE_NAV_PADDING} + 1.5rem)`,
+      }}
     >
       {!pinSet ? <SetPinForm storeId={id} token={token ?? null} /> : null}
+      <header className="mb-2 flex items-baseline justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[12px] text-cart-ink-60">매장 수정</p>
+          <h1 className="truncate text-[20px] font-semibold text-cart-ink">{r.store.name}</h1>
+        </div>
+        <Link
+          href={`/store/${id}`}
+          className="shrink-0 text-[12px] text-cart-ink-60 underline underline-offset-2"
+        >
+          매장 페이지 보기
+        </Link>
+      </header>
       <StoreEditClient initial={initial} token={token ?? null} />
     </main>
   );

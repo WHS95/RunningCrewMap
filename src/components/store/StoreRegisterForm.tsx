@@ -11,7 +11,7 @@ import {
 } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check, X, ChevronLeft, Search, Loader2, Upload, MapPin } from "lucide-react";
+import { Check, X, ChevronLeft, Upload } from "lucide-react";
 import {
   STORE_CATEGORIES,
   STORE_CATEGORY_LABELS,
@@ -35,7 +35,7 @@ import { AppOfferCard, AppStoreListItem, appPreviewStyles } from "./appPreview/A
 import { StorePhotosUpload, type StorePhotoSlot } from "./StorePhotosUpload";
 import CrewLocationPickerMap from "@/components/map/CrewLocationPickerMap";
 import { LogoCropDialog } from "@/components/dialog/LogoCropDialog";
-import { lookupNaverPlaceAction } from "@/app/actions/naverPlace";
+import { StorePlaceLookup } from "./StorePlaceLookup";
 import { BusinessHoursEditor } from "./BusinessHoursEditor";
 import {
   composeBusinessHours,
@@ -831,12 +831,6 @@ function AddressStep({
   onImported,
   onCommit,
 }: AddressStepProps) {
-  const [link, setLink] = useState("");
-  const [importing, setImporting] = useState(false);
-  const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string; extra?: string } | null>(null);
-  const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [searchErr, setSearchErr] = useState<string | null>(null);
   const [pin, setPin] = useState<{
     lat: number;
     lng: number;
@@ -847,165 +841,21 @@ function AddressStep({
       : null
   );
 
-  async function onImport() {
-    if (!link.trim() || importing) return;
-    setImportMsg(null);
-    setImporting(true);
-    try {
-      const res = await lookupNaverPlaceAction(link);
-      if (!res.ok) {
-        setImportMsg({ ok: false, text: res.error });
-        return;
-      }
-      const p = res.place;
-      setPin({ lat: p.lat, lng: p.lng, address: p.address });
-      onCommit({ lat: p.lat, lng: p.lng, main_address: p.address });
-      const filled = onImported(p);
-      setImportMsg({
-        ok: true,
-        text: `${p.name ? `${p.name} · ` : ""}${p.address}`,
-        extra: filled.length ? `${filled.join(" · ")}도 6단계에 채워 뒀어요.` : undefined,
-      });
-    } catch {
-      setImportMsg({ ok: false, text: "네트워크 오류로 불러오지 못했어요. 다시 시도해 주세요." });
-    } finally {
-      setImporting(false);
-    }
-  }
-
-  async function onSearch() {
-    if (!query.trim()) return;
-    setSearchErr(null);
-    setSearching(true);
-    try {
-      const res = await fetch(
-        `/api/geocode?query=${encodeURIComponent(query)}`
-      );
-      if (!res.ok) {
-        setSearchErr(
-          "정확한 주소가 아니면 검색이 안 돼요. 지도를 이동해 핀을 직접 찍어주세요."
-        );
-        return;
-      }
-      const data = await res.json();
-      const first = data?.addresses?.[0];
-      if (!first) {
-        setSearchErr(
-          "검색 결과가 없어요. 지도에서 직접 핀을 찍어 위치를 지정해주세요."
-        );
-        return;
-      }
-      const lat = parseFloat(first.y);
-      const lng = parseFloat(first.x);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-        setSearchErr("좌표를 가져오지 못했어요. 지도에서 직접 지정해주세요.");
-        return;
-      }
-      const addr = first.roadAddress || first.jibunAddress || query;
-      setPin({ lat, lng, address: addr });
-      onCommit({ lat, lng, main_address: addr });
-    } catch {
-      setSearchErr("네트워크 오류로 검색에 실패했어요.");
-    } finally {
-      setSearching(false);
-    }
-  }
-
   return (
     <div className="space-y-4">
-      <div className="space-y-1.5 rounded-md border border-cart-rule p-3">
-        <label
-          htmlFor="naver-place-link"
-          className="text-[13px] font-semibold text-cart-ink flex items-center gap-1.5"
-        >
-          <MapPin className="w-3.5 h-3.5 text-[hsl(var(--lime))]" />
-          네이버 지도 링크로 불러오기
-        </label>
-        <div className="flex gap-2">
-          <input
-            id="naver-place-link"
-            type="text"
-            inputMode="url"
-            value={link}
-            onChange={(e) => setLink(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                onImport();
-              }
-            }}
-            placeholder="https://naver.me/… 링크나 공유 글 전체"
-            className={inputCls}
-            autoFocus
-          />
-          <button
-            type="button"
-            onClick={onImport}
-            disabled={importing || !link.trim()}
-            className="shrink-0 px-3 rounded-md bg-[hsl(var(--lime))] text-[12px] font-semibold text-black disabled:opacity-40 flex items-center gap-1.5"
-          >
-            {importing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            주소 불러오기
-          </button>
-        </div>
-        <p className="text-[11px] text-cart-ink-40">
-          네이버 지도에서 매장을 찾아 「공유」를 누르고 「링크 복사」한 걸 붙여 넣어 주세요.
-        </p>
-        {importMsg && (
-          <p
-            role={importMsg.ok ? "status" : "alert"}
-            className={
-              importMsg.ok
-                ? "text-[11px] text-[hsl(var(--lime))] flex items-start gap-1"
-                : "text-[11px] text-red-500"
-            }
-          >
-            {importMsg.ok && <Check className="w-3 h-3 mt-[1px] shrink-0" strokeWidth={2.5} />}
-            {importMsg.ok
-              ? `불러왔어요: ${importMsg.text} · 아래 지도에서 핀을 확인해 주세요.${importMsg.extra ? ` ${importMsg.extra}` : ""}`
-              : importMsg.text}
-          </p>
-        )}
-      </div>
-
-      <div className="space-y-1.5">
-        <label className="text-[13px] font-semibold text-cart-ink">
-          링크가 없으면 주소로 검색
-        </label>
-        <div className="flex gap-2">
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                onSearch();
-              }
-            }}
-            placeholder="예: 강남구 테헤란로 123"
-            className={inputCls}
-          />
-          <button
-            type="button"
-            onClick={onSearch}
-            disabled={searching || !query.trim()}
-            className="shrink-0 whitespace-nowrap px-3 rounded-md border border-cart-rule text-[12px] tracking-[0.18em] text-cart-ink-60 disabled:opacity-40 flex items-center gap-1.5"
-          >
-            {searching ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Search className="w-3.5 h-3.5" />
-            )}
-            검색
-          </button>
-        </div>
-        <p className="text-[11px] text-cart-ink-40">
-          도로명/지번이 정확하면 자동으로 핀이 이동해요. 검색이 안되면 아래
-          지도에서 직접 핀을 찍거나 드래그해 위치를 지정할 수 있어요.
-        </p>
-        {searchErr && <p className="text-[11px] text-red-500">{searchErr}</p>}
-      </div>
+      <StorePlaceLookup
+        autoFocus
+        onPlace={(p) => {
+          setPin({ lat: p.lat, lng: p.lng, address: p.address });
+          onCommit({ lat: p.lat, lng: p.lng, main_address: p.address });
+          const filled = onImported(p);
+          return filled.length ? `${filled.join(" · ")}도 6단계에 채워 뒀어요.` : undefined;
+        }}
+        onAddress={({ lat, lng, address }) => {
+          setPin({ lat, lng, address });
+          onCommit({ lat, lng, main_address: address });
+        }}
+      />
 
       <CrewLocationPickerMap
         value={pin}

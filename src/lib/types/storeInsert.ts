@@ -91,7 +91,8 @@ export interface UpdateStoreInput {
   remove_main_image?: boolean;
   logo?: File;             // 매장 로고 신규 업로드 시
   remove_logo?: boolean;   // 로고 제거 시 (logo 없을 때만 적용)
-  new_photos?: File[];
+  /** 추가 사진 최종 목록(보이는 순서). url = 이미 올린 사진, file = 새로 올릴 사진. 없으면 추가 사진을 건드리지 않는다. */
+  photos?: Array<{ url?: string; file?: File }>;
   removed_photo_urls?: string[]; // 기존 사진 중 삭제할 URL 목록
 }
 
