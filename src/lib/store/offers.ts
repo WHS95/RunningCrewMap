@@ -141,6 +141,28 @@ export const RUNNER_WELCOME_REQUIRED = "할인 혜택을 넣거나 러너 편의
 /** 할인 없는 매장의 옛 「인증 방법」 칸 — 확인 흐름이 없다는 뜻만. */
 export const NO_DISCOUNT_VERIFICATION_TEXT = "따로 확인하지 않아요. 크루원이면 편하게 들러 주세요.";
 
+/** 켜진 혜택도 편의도 없을 때 옛 두 칸에 쓰는 글. */
+export const OFFERS_PAUSED_TEXT = "지금은 혜택을 잠시 쉬고 있어요.";
+
+/**
+ * 매장 목록 필터 「할인 있음 / 할인 없이 환영」(2026-12-13) — 리그 앱도 같은 기준으로 나눈다.
+ *   - discount: 켜진 할인 혜택이 있다. 혜택 표가 생기기 전 옛 매장(직접 적은 혜택 글만 있고 편의 없음)도 여기.
+ *   - welcome: 켜진 할인 혜택이 없고 러너 편의가 있다.
+ *   - none: 혜택을 모두 꺼 두고 편의도 없다(「잠시 쉬고 있어요」) — 「전체」에서만 보인다.
+ */
+export type StoreBenefitKind = "discount" | "welcome" | "none";
+export function storeBenefitKind(store: {
+  offers?: readonly unknown[];
+  amenities?: readonly string[];
+  reward_description?: string | null;
+}): StoreBenefitKind {
+  if ((store.offers?.length ?? 0) > 0) return "discount";
+  if (cleanAmenities(store.amenities ?? []).length > 0) return "welcome";
+  const legacy = store.reward_description?.trim();
+  if (legacy && legacy !== OFFERS_PAUSED_TEXT) return "discount";
+  return "none";
+}
+
 /**
  * 혜택 → 기존 웹 화면용 두 칸(verification_method · reward_description).
  * 켜져 있는 혜택만 쓴다. 켜진 혜택이 없으면:
@@ -164,8 +186,7 @@ export function summarizeOffers(
         verification_method: NO_DISCOUNT_VERIFICATION_TEXT,
         reward_description: `할인 없이 러너를 반겨요.\n러너 편의: ${perks}`,
       };
-    const paused = "지금은 혜택을 잠시 쉬고 있어요.";
-    return { verification_method: paused, reward_description: paused };
+    return { verification_method: OFFERS_PAUSED_TEXT, reward_description: OFFERS_PAUSED_TEXT };
   }
   const reward =
     active.length === 1

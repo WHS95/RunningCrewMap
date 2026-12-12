@@ -1,6 +1,10 @@
 import Image from "next/image";
 import type { Store } from "@/lib/types/store";
 import { STORE_CATEGORY_LABELS } from "@/lib/types/store";
+import { storeBenefitKind } from "@/lib/store/offers";
+
+// 목록 오른쪽 작은 표시 — 혜택 필터와 같은 기준(storeBenefitKind).
+const BENEFIT_TAG = { discount: "할인", welcome: "할인 없이 환영" } as const;
 
 // Cartographic store row — mirrors CrewRow (crew/list): 36px paper avatar,
 // name + mono meta (카테고리 · 주소), hairline top border between rows.
@@ -16,6 +20,7 @@ export function StoreRow({
   const categoryLabel = STORE_CATEGORY_LABELS[store.category];
   const area = store.location.main_address || store.location.address || "";
   const meta = area ? `${categoryLabel} · ${area}` : categoryLabel;
+  const kind = storeBenefitKind(store);
 
   return (
     <div
@@ -50,6 +55,17 @@ export function StoreRow({
           {meta}
         </div>
       </div>
+      {kind !== "none" && (
+        <span
+          className={`flex-shrink-0 rounded-[4px] border px-1.5 py-0.5 font-mono text-[9px] tracking-[0.08em] ${
+            kind === "discount"
+              ? "border-[hsl(var(--lime))]/40 text-[hsl(var(--lime))]"
+              : "border-cart-rule text-cart-ink-60"
+          }`}
+        >
+          {BENEFIT_TAG[kind]}
+        </span>
+      )}
     </div>
   );
 }
