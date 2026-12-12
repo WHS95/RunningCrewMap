@@ -466,7 +466,15 @@ export function StoreEditForm({
                 ctx.addIssue({ code: "custom", message: "혜택을 적어 주세요", path: ["reward_description"] });
             }
           }
-          if (saved.league_listing && !hasActiveOffer(x.offers))
+          // 할인을 고르고 혜택 없이 편의만 고르면, 옛 매장의 직접 적은 글이 편의 문장으로 바뀐다 — 고르게 한다.
+          if (offerMode === "discount" && x.offers.length === 0 && amenities.length > 0)
+            ctx.addIssue({
+              code: "custom",
+              message: "할인 혜택을 넣거나 「할인 없이 러너 환영만」을 골라 주세요",
+              path: ["offers"],
+            });
+          // 할인 없음은 앱 소개도 함께 끈다(저장할 때). 할인을 고른 채 혜택을 모두 끄면 소개를 먼저 꺼야 한다.
+          if (offerMode === "discount" && saved.league_listing && !hasActiveOffer(x.offers))
             ctx.addIssue({
               code: "custom",
               message: "리그 앱에 소개 중이라 켜 둔 할인 혜택이 하나는 있어야 해요. 소개를 끄려면 「번호 · 앱」 탭에서 꺼 주세요",
@@ -555,7 +563,8 @@ export function StoreEditForm({
         if (t === "offers" && (offersDirty || amenitiesDirty || getValues("offers_confirm_code"))) {
           const res = await updateStoreLeagueSettings(storeId, token ?? null, {
             offers: offersToInput(effOffers),
-            leagueListing: saved.league_listing,
+            // 할인 없이 러너 환영만 — 리그 앱 소개도 함께 끈다(아직 할인 매장만 소개한다).
+            leagueListing: offerMode === "welcome" ? false : saved.league_listing,
             amenities,
             confirmCode: getValues("offers_confirm_code") || undefined,
           });
@@ -649,6 +658,8 @@ export function StoreEditForm({
       confirm_code_set_at: s.confirm_code_set_at,
       amenities: s.amenities,
     }));
+    // 「번호 · 앱」 탭의 체크 칸도 서버 값으로 맞춘다(혜택 탭에서 소개가 꺼졌을 때 저장 안 함으로 보이지 않게).
+    setValue("league_listing", s.league_listing);
     // 번호 · 앱 탭에서 저장했을 때는 혜택 탭에서 고치던 값을 지우지 않는다.
     if (!opts?.keepOffersField) setValue("offers", drafts);
   }
@@ -1063,6 +1074,7 @@ export function StoreEditForm({
               {saved.offers.length > 0
                 ? `할인 혜택 ${saved.offers.length}개는 꺼 둔 채로 남아요. 할인을 다시 고르면 켤 수 있어요.`
                 : "할인은 언제든 더할 수 있어요."}
+              {saved.league_listing && " 저장하면 런하우스 리그 앱 소개도 꺼져요."}
             </p>
           )}
           {offerErrs.list && offerMode === "welcome" && (
@@ -1163,7 +1175,7 @@ export function StoreEditForm({
             <p className="pl-[26px] text-[12px] text-cart-ink-40">
               {hasActiveOffer(saved.offers) || saved.league_listing
                 ? "승인된 매장이면 매장과 켜 둔 혜택이 런하우스 리그 앱에도 보여요."
-                : "런하우스 리그 앱에는 할인 혜택이 있는 매장만 소개돼요. 「혜택」 탭에서 할인을 더할 수 있어요."}
+                : "런하우스 리그 앱에는 아직 할인 혜택이 있는 매장만 소개돼요. 「혜택」 탭에서 할인을 더할 수 있어요."}
             </p>
             {errs.league_listing && <p className="pl-[26px] text-[12px] text-red-500">{errs.league_listing}</p>}
           </div>

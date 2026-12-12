@@ -829,7 +829,7 @@ export function StoreRegisterForm() {
             </div>
             ) : (
               <p className="rounded-lg border border-cart-rule px-3 py-3 text-[12px] leading-relaxed text-cart-ink-60">
-                런하우스 리그 앱에는 할인 혜택이 있는 매장만 소개돼요. 할인은 등록 뒤 매장 수정 화면에서
+                런하우스 리그 앱에는 아직 할인 혜택이 있는 매장만 소개돼요. 할인은 등록 뒤 매장 수정 화면에서
                 언제든 더할 수 있어요.
               </p>
             )}
