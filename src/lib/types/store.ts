@@ -1,6 +1,7 @@
 // src/lib/types/store.ts
 // 매장 도메인 frontend 타입. DB row -> 변환 후 형태.
 import type { StoreOfferView } from "@/lib/store/offers";
+import type { StoreAmenity } from "@/lib/store/amenities";
 
 export const STORE_CATEGORIES = ["cafe", "restaurant", "pub", "other"] as const;
 export type StoreCategory = (typeof STORE_CATEGORIES)[number];
@@ -40,6 +41,8 @@ export interface Store {
   created_at: string;
   /** 켜진 러너 혜택(store_offers, sort 순). 없으면 옛 verification_method · reward_description 을 보여 준다. */
   offers?: StoreOfferView[];
+  /** 러너 편의 칩(2026-12-12). 할인 없는 매장은 이것만 보여 준다. */
+  amenities?: StoreAmenity[];
 }
 
 // 어드민/편집 화면용. is_visible 포함.

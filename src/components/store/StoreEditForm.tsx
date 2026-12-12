@@ -27,7 +27,9 @@ import { setStorePin, updateStoreByToken } from "@/app/actions/store";
 import { updateStoreLeagueSettings } from "@/app/actions/storeLeague";
 import {
   CONFIRM_CODE_PATTERN,
+  RUNNER_WELCOME_REQUIRED,
   StoreOffersEditSchema,
+  hasActiveOffer,
   WEAK_4DIGIT_CODES,
   type StoreOffer,
   type StoreOfferInput,
@@ -37,9 +39,12 @@ import {
   parseBusinessHours,
   type BusinessHoursDraft,
 } from "@/lib/store/businessHours";
+import { cleanAmenities, type StoreAmenity } from "@/lib/store/amenities";
+import { AmenityPicker, OfferModeChoice, type OfferMode } from "./StoreAmenities";
 import {
   StoreOffersEditor,
   draftFromOffer,
+  emptyOfferDraft,
   type OfferFieldErrors,
   type StoreOfferDraft,
 } from "./StoreOffersEditor";
@@ -78,6 +83,8 @@ export interface StoreEditInitial {
     league_listing: boolean;
     has_confirm_code: boolean;
     confirm_code_set_at: string | null;
+    /** 러너 편의 칩 (2026-12-12) */
+    amenities?: string[];
   };
 }
 
@@ -120,6 +127,8 @@ interface FormValues extends Record<TextKey, string> {
   offers: StoreOfferDraft[];
   league_listing: boolean;
   confirm_code: string;
+  /** 혜택 탭 — 확인 번호가 없는 매장이 할인 혜택을 켤 때 함께 정한다. */
+  offers_confirm_code: string;
   new_pin: string;
   new_pin_confirm: string;
 }
@@ -140,6 +149,7 @@ interface Saved {
   league_listing: boolean;
   has_confirm_code: boolean;
   confirm_code_set_at: string | null;
+  amenities: StoreAmenity[];
   main_image_url: string | null;
   logo_url: string | null;
   photos: string[];
@@ -221,7 +231,9 @@ export function StoreEditForm({
     league_listing: false,
     has_confirm_code: false,
     confirm_code_set_at: null,
+    amenities: [],
   };
+  const initialAmenities = cleanAmenities(league.amenities);
   const initialText: Record<TextKey, string> = {
     name: initial.name ?? "",
     category: initial.category,
@@ -250,6 +262,7 @@ export function StoreEditForm({
     league_listing: league.league_listing,
     has_confirm_code: league.has_confirm_code,
     confirm_code_set_at: league.confirm_code_set_at,
+    amenities: initialAmenities,
     main_image_url: initial.main_image_url ?? null,
     logo_url: initial.logo_url ?? null,
     photos: initialPhotos,
@@ -261,11 +274,18 @@ export function StoreEditForm({
       offers: league.offers.map(draftFromOffer),
       league_listing: league.league_listing,
       confirm_code: "",
+      offers_confirm_code: "",
       new_pin: "",
       new_pin_confirm: "",
     },
   });
   const values = useWatch({ control }) as FormValues;
+
+  // 러너 편의 칩 · 할인 방식 (2026-12-12)
+  const [amenities, setAmenities] = useState<StoreAmenity[]>(initialAmenities);
+  const [offerMode, setOfferMode] = useState<OfferMode>(
+    initialAmenities.length > 0 && !hasActiveOffer(league.offers) ? "welcome" : "discount"
+  );
 
   // 위치
   const [loc, setLoc] = useState<Loc>(initialLoc);
@@ -312,7 +332,17 @@ export function StoreEditForm({
   const formTopRef = useRef<HTMLDivElement | null>(null);
 
   const textDirty = (k: TextKey) => norm(values[k]) !== norm(saved.text[k]);
-  const offersDirty = normalizeOffers(values.offers ?? []) !== normalizeOffers(saved.offers);
+  // 할인 방식 — 켜진 할인 혜택 없이 편의만 있는 매장은 「할인 없이 러너 환영만」으로 연다.
+  // 할인 없음으로 저장하면 혜택 행은 지우지 않고 모두 끈다(다시 할인을 고르면 켤 수 있다).
+  const effOffers: StoreOfferDraft[] =
+    offerMode === "welcome"
+      ? (values.offers ?? []).filter((o) => o.id).map((o) => ({ ...o, is_active: false }))
+      : values.offers ?? [];
+  const offersDirty = normalizeOffers(effOffers) !== normalizeOffers(saved.offers);
+  const amenitiesDirty = amenities.join(",") !== saved.amenities.join(",");
+  /** 할인 혜택도 편의도 없는 옛 매장 — 직접 적은 「인증 방법 · 혜택」 칸을 고친다. */
+  const showLegacyFields = offerMode === "discount" && effOffers.length === 0 && amenities.length === 0;
+  const needOfferCode = offerMode === "discount" && hasActiveOffer(effOffers) && !saved.has_confirm_code;
   const photosChanged =
     photoSlots.some((s) => s.file) ||
     photoSlots.map((s) => s.url ?? "").join("\n") !== saved.photos.join("\n");
@@ -329,8 +359,9 @@ export function StoreEditForm({
     photos: !!mainImage || !!logo || removeLogo || photosChanged,
     offers:
       offersDirty ||
-      ((values.offers?.length ?? 0) === 0 &&
-        (textDirty("verification_method") || textDirty("reward_description"))),
+      amenitiesDirty ||
+      !!values.offers_confirm_code ||
+      (showLegacyFields && (textDirty("verification_method") || textDirty("reward_description"))),
     codes:
       !!values.confirm_code ||
       !!values.new_pin ||
@@ -416,22 +447,39 @@ export function StoreEditForm({
           offers: StoreOffersEditSchema,
           verification_method: z.string(),
           reward_description: z.string(),
+          offers_confirm_code: z
+            .string()
+            .refine((s) => s === "" || CONFIRM_CODE_PATTERN.test(s), "숫자 4자리로 정해 주세요")
+            .refine((s) => !isWeak(s), "너무 쉬운 번호예요. 다른 번호로 정해 주세요"),
         })
         .superRefine((x, ctx) => {
-          if (x.offers.length === 0) {
-            if (!x.verification_method.trim())
-              ctx.addIssue({ code: "custom", message: "인증 방법을 적어 주세요", path: ["verification_method"] });
-            if (!x.reward_description.trim())
-              ctx.addIssue({ code: "custom", message: "혜택을 적어 주세요", path: ["reward_description"] });
+          if (offerMode === "welcome" && amenities.length === 0)
+            ctx.addIssue({ code: "custom", message: "러너 편의를 하나 이상 골라 주세요", path: ["amenities"] });
+          if (x.offers.length === 0 && amenities.length === 0) {
+            if (saved.offers.length > 0 || saved.amenities.length > 0) {
+              if (offerMode === "discount")
+                ctx.addIssue({ code: "custom", message: RUNNER_WELCOME_REQUIRED, path: ["offers"] });
+            } else {
+              if (!x.verification_method.trim())
+                ctx.addIssue({ code: "custom", message: "인증 방법을 적어 주세요", path: ["verification_method"] });
+              if (!x.reward_description.trim())
+                ctx.addIssue({ code: "custom", message: "혜택을 적어 주세요", path: ["reward_description"] });
+            }
           }
-          if (saved.league_listing && !x.offers.some((o) => o.is_active !== false))
+          if (saved.league_listing && !hasActiveOffer(x.offers))
             ctx.addIssue({
               code: "custom",
-              message: "리그 앱에 소개 중이라 켜 둔 혜택이 하나는 있어야 해요. 소개를 끄려면 「번호 · 앱」 탭에서 꺼 주세요",
+              message: "리그 앱에 소개 중이라 켜 둔 할인 혜택이 하나는 있어야 해요. 소개를 끄려면 「번호 · 앱」 탭에서 꺼 주세요",
               path: ["offers"],
             });
+          if (needOfferCode && !x.offers_confirm_code)
+            ctx.addIssue({
+              code: "custom",
+              message: "할인 혜택을 켜려면 매장 확인 번호를 정해 주세요",
+              path: ["offers_confirm_code"],
+            });
         })
-        .safeParse(v);
+        .safeParse({ ...v, offers: effOffers });
     } else if (t === "codes") {
       const fourDigits = z
         .string()
@@ -455,10 +503,10 @@ export function StoreEditForm({
               message: "리그 앱에 소개하려면 매장 확인 번호를 정해 주세요",
               path: ["confirm_code"],
             });
-          if (x.league_listing && !saved.offers.some((o) => o.is_active !== false))
+          if (x.league_listing && !hasActiveOffer(saved.offers))
             ctx.addIssue({
               code: "custom",
-              message: "켜 둔 혜택이 있어야 리그 앱에 소개할 수 있어요. 「혜택」 탭에서 혜택을 먼저 저장해 주세요",
+              message: "켜 둔 할인 혜택이 있어야 리그 앱에 소개할 수 있어요. 「혜택」 탭에서 할인 혜택을 먼저 저장해 주세요",
               path: ["league_listing"],
             });
         })
@@ -489,8 +537,8 @@ export function StoreEditForm({
       let okText = "저장했어요.";
       if (t === "basic" || t === "hours" || t === "location" || t === "offers") {
         const patch: Parameters<typeof updateStoreByToken>[2] = { ...textPatch(t) };
-        if (t === "offers" && (getValues("offers")?.length ?? 0) > 0) {
-          // 혜택이 있으면 옛 두 칸은 서버가 혜택에서 만든다 — 여기서 덮어쓰지 않는다.
+        if (t === "offers" && !showLegacyFields) {
+          // 혜택 · 편의가 있으면 옛 두 칸은 서버가 거기서 만든다 — 여기서 덮어쓰지 않는다.
           delete patch.verification_method;
           delete patch.reward_description;
         }
@@ -504,13 +552,16 @@ export function StoreEditForm({
           };
 
         // 혜택: 먼저 혜택(updateStoreLeagueSettings), 그다음 옛 두 칸.
-        if (t === "offers" && offersDirty) {
+        if (t === "offers" && (offersDirty || amenitiesDirty || getValues("offers_confirm_code"))) {
           const res = await updateStoreLeagueSettings(storeId, token ?? null, {
-            offers: offersToInput(getValues("offers")),
+            offers: offersToInput(effOffers),
             leagueListing: saved.league_listing,
+            amenities,
+            confirmCode: getValues("offers_confirm_code") || undefined,
           });
           if (!res.success) throw new Error(res.error ?? "혜택을 저장하지 못했어요.");
           applyLeagueSaved(res.saved);
+          setValue("offers_confirm_code", "");
         }
 
         if (Object.keys(patch).length > 0) {
@@ -596,6 +647,7 @@ export function StoreEditForm({
       league_listing: s.league_listing,
       has_confirm_code: s.has_confirm_code,
       confirm_code_set_at: s.confirm_code_set_at,
+      amenities: s.amenities,
     }));
     // 번호 · 앱 탭에서 저장했을 때는 혜택 탭에서 고치던 값을 지우지 않는다.
     if (!opts?.keepOffersField) setValue("offers", drafts);
@@ -956,25 +1008,73 @@ export function StoreEditForm({
       {panel(
         "offers",
         <>
-          <p className="text-[13px] leading-relaxed text-cart-ink-60">
-            크루원이 앱에서 혜택을 열어 보여 주면 받는 혜택이에요. 1~3개까지 자유롭게 정할 수 있어요.
-          </p>
-          <Controller
-            name="offers"
-            control={control}
-            render={({ field }) => (
-              <StoreOffersEditor
-                value={field.value}
-                onChange={(next) => field.onChange(next)}
-                listError={offerErrs.list}
-                itemErrors={offerErrs.items}
-                showActiveToggle
-                // 혜택이 있던 매장은 마지막 하나를 지울 수 없다(서버도 막는다) — 잠시 멈추려면 끈다.
-                minCount={saved.offers.length > 0 ? 1 : 0}
-              />
-            )}
+          <OfferModeChoice
+            value={offerMode}
+            name="edit-offer-mode"
+            onChange={(next) => {
+              setOfferMode(next);
+              // 할인을 고르면 적을 칸을 하나 열어 둔다.
+              if (next === "discount" && (getValues("offers")?.length ?? 0) === 0)
+                setValue("offers", [emptyOfferDraft()]);
+            }}
           />
-          {(values.offers?.length ?? 0) === 0 && (
+          {offerMode === "discount" ? (
+            <>
+              <p className="text-[12px] leading-relaxed text-cart-ink-60">
+                크루원이 앱에서 혜택을 열어 보여 주면 받는 혜택이에요. 1~3개까지 정할 수 있어요.
+              </p>
+              <Controller
+                name="offers"
+                control={control}
+                render={({ field }) => (
+                  <StoreOffersEditor
+                    value={field.value}
+                    onChange={(next) => field.onChange(next)}
+                    listError={offerErrs.list}
+                    itemErrors={offerErrs.items}
+                    showActiveToggle
+                    // 혜택이 있던 매장은 마지막 하나를 지울 수 없다(서버도 막는다) — 잠시 멈추려면 끈다.
+                    minCount={saved.offers.length > 0 ? 1 : 0}
+                  />
+                )}
+              />
+              {needOfferCode && (
+                <Field
+                  label="매장 확인 번호 4자리"
+                  required
+                  error={errs.offers_confirm_code}
+                  hint="직원이 크루원 폰에 눌러 혜택 사용을 확인하는 번호예요. 수정용 PIN과 달라야 해요."
+                >
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    pattern="\d{4}"
+                    maxLength={4}
+                    autoComplete="off"
+                    {...register("offers_confirm_code")}
+                    placeholder="••••"
+                    className={`${inputCls} text-center tracking-[0.4em]`}
+                  />
+                </Field>
+              )}
+            </>
+          ) : (
+            <p className="text-[12px] leading-relaxed text-cart-ink-60">
+              {saved.offers.length > 0
+                ? `할인 혜택 ${saved.offers.length}개는 꺼 둔 채로 남아요. 할인을 다시 고르면 켤 수 있어요.`
+                : "할인은 언제든 더할 수 있어요."}
+            </p>
+          )}
+          {offerErrs.list && offerMode === "welcome" && (
+            <p className="text-[12px] text-red-500">{offerErrs.list}</p>
+          )}
+          <AmenityPicker
+            value={amenities}
+            onChange={setAmenities}
+            required={offerMode === "welcome"}
+            error={errs.amenities}
+          />
+          {showLegacyFields && (
             <>
               <p className="text-[12px] text-cart-ink-60">
                 혜택을 넣으면 아래 두 칸은 혜택 내용으로 자동으로 채워져요.
@@ -1052,11 +1152,18 @@ export function StoreEditForm({
 
           <div className="space-y-1.5 rounded-lg border border-cart-rule p-3">
             <label className="flex items-start gap-2.5 text-[14px] font-semibold text-cart-ink">
-              <input type="checkbox" {...register("league_listing")} className="mt-1 h-4 w-4" />
+              <input
+                type="checkbox"
+                {...register("league_listing")}
+                disabled={!saved.league_listing && !hasActiveOffer(saved.offers)}
+                className="mt-1 h-4 w-4 disabled:opacity-40"
+              />
               <span>런하우스 리그 앱에도 소개</span>
             </label>
             <p className="pl-[26px] text-[12px] text-cart-ink-40">
-              승인된 매장이면 매장과 켜 둔 혜택이 런하우스 리그 앱에도 보여요.
+              {hasActiveOffer(saved.offers) || saved.league_listing
+                ? "승인된 매장이면 매장과 켜 둔 혜택이 런하우스 리그 앱에도 보여요."
+                : "런하우스 리그 앱에는 할인 혜택이 있는 매장만 소개돼요. 「혜택」 탭에서 할인을 더할 수 있어요."}
             </p>
             {errs.league_listing && <p className="pl-[26px] text-[12px] text-red-500">{errs.league_listing}</p>}
           </div>
