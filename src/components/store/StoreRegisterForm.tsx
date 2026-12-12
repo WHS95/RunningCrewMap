@@ -31,7 +31,14 @@ import {
   offerErrorsFrom,
   type StoreOfferDraft,
 } from "./StoreOffersEditor";
-import { AppOfferCard, AppStoreListItem, appPreviewStyles } from "./appPreview/AppPreview";
+import {
+  AppAmenityCard,
+  AppOfferCard,
+  AppStoreListItem,
+  appPreviewStyles,
+} from "./appPreview/AppPreview";
+import { AmenityPicker, OfferModeChoice, type OfferMode } from "./StoreAmenities";
+import { cleanAmenities } from "@/lib/store/amenities";
 import { StorePhotosUpload, type StorePhotoSlot } from "./StorePhotosUpload";
 import CrewLocationPickerMap from "@/components/map/CrewLocationPickerMap";
 import { LogoCropDialog } from "@/components/dialog/LogoCropDialog";
@@ -58,9 +65,12 @@ const Schema = z
       .string()
       .min(1, "매장 소개를 입력해 주세요")
       .max(500, "500자 이내"),
-    // 러너 혜택 1~3개 (혜택 문구 · 조건 · 표시). 기존 verification_method ·
-    // reward_description 두 칸은 서버(registerStore)가 이 값에서 문장으로 만든다(기존 웹 화면 호환).
-    offers: StoreOffersRegisterSchema,
+    // 「할인 혜택 넣기 / 할인 없이 러너 환영만」(2026-12-12). 할인이면 혜택 1~3개 + 매장 확인 번호,
+    // 할인 없음이면 러너 편의 1개 이상 — 아래 superRefine 과 혜택 단계 검사(checkOffersStep)가 본다.
+    // 기존 verification_method · reward_description 두 칸은 서버(registerStore)가 이 값에서 문장으로 만든다.
+    offer_mode: z.enum(["discount", "welcome"]),
+    offers: z.array(z.any()),
+    amenities: z.array(z.string()),
     owner_message: z.string().optional(),
     business_hours: z.string().optional(),
     contact: z.string().optional(),
@@ -71,19 +81,30 @@ const Schema = z
       .string()
       .regex(/^\d{4}$/, "숫자 4자리로 정해 주세요")
       .refine((v) => !WEAK_4DIGIT_CODES.has(v), "너무 쉬운 번호예요. 다른 번호로 정해 주세요"),
-    confirm_code: z
-      .string()
-      .regex(CONFIRM_CODE_PATTERN, "숫자 4자리로 정해 주세요")
-      .refine((v) => !WEAK_4DIGIT_CODES.has(v), "너무 쉬운 번호예요. 다른 번호로 정해 주세요"),
+    confirm_code: z.string().optional(),
     league_listing: z.boolean(),
   })
   .refine((v) => !!v.contact || !!v.instagram, {
     message: "연락처 또는 인스타그램 중 하나는 필수입니다.",
     path: ["contact"],
   })
-  .refine((v) => v.confirm_code !== v.pin, {
-    message: "수정용 PIN과 다른 번호로 정해 주세요",
-    path: ["confirm_code"],
+  .superRefine((v, ctx) => {
+    if (v.offer_mode === "welcome") {
+      if (cleanAmenities(v.amenities).length === 0)
+        ctx.addIssue({ code: "custom", message: "러너 편의를 하나 이상 골라 주세요", path: ["amenities"] });
+      return;
+    }
+    const r = StoreOffersRegisterSchema.safeParse(v.offers);
+    if (!r.success)
+      for (const i of r.error.issues)
+        ctx.addIssue({ code: "custom", message: i.message, path: ["offers", ...i.path] });
+    const c = v.confirm_code ?? "";
+    if (!CONFIRM_CODE_PATTERN.test(c))
+      ctx.addIssue({ code: "custom", message: "숫자 4자리로 정해 주세요", path: ["confirm_code"] });
+    else if (WEAK_4DIGIT_CODES.has(c))
+      ctx.addIssue({ code: "custom", message: "너무 쉬운 번호예요. 다른 번호로 정해 주세요", path: ["confirm_code"] });
+    else if (c === v.pin)
+      ctx.addIssue({ code: "custom", message: "수정용 PIN과 다른 번호로 정해 주세요", path: ["confirm_code"] });
   });
 
 type FormValues = z.infer<typeof Schema>;
@@ -121,8 +142,9 @@ const STEPS: StepDef[] = [
   },
   {
     title: "러너 혜택",
-    hint: "크루원이 앱에서 혜택을 열어 보여 주면 받는 혜택이에요. 1~3개까지 자유롭게 정하고, 등록 뒤에도 언제든 바꿀 수 있어요.",
-    fields: ["offers"],
+    hint: "할인을 넣을지 먼저 골라 주세요. 할인은 등록 뒤에도 언제든 더할 수 있어요.",
+    // 할인 방식에 따라 검사가 달라서 checkOffersStep 이 따로 본다.
+    fields: [],
   },
   {
     title: "영업 시간 · 연락처",
@@ -166,6 +188,8 @@ export function StoreRegisterForm() {
     control,
     setValue,
     getValues,
+    setError,
+    clearErrors,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(Schema),
@@ -174,6 +198,8 @@ export function StoreRegisterForm() {
       category: "cafe",
       // 화면 입력값(표시 칸이 빈 문자열 등)이라 스키마 결과 타입과 다르다 — 검증은 zod 가 한다.
       offers: [emptyOfferDraft()] as unknown as FormValues["offers"],
+      offer_mode: "discount",
+      amenities: [],
       league_listing: true,
     },
   });
@@ -230,10 +256,33 @@ export function StoreRegisterForm() {
     setLogo(null);
   }
 
-  const current = STEPS[step];
+  const offerMode = (useWatch({ control, name: "offer_mode" }) ?? "discount") as OfferMode;
+  // 마지막 단계 — 할인 없이 등록하면 매장 확인 번호 · 앱 소개가 없다(혜택 사용 확인 흐름이 없다).
+  const current =
+    step === 7 && offerMode === "welcome"
+      ? { ...STEPS[7], title: "수정용 PIN 정하기", hint: "매장 정보를 고칠 때 쓰는 번호 하나만 정해요." }
+      : STEPS[step];
+
+  /** 혜택 단계 — 할인이면 혜택 1~3개(항목 검사), 할인 없음이면 편의 1개 이상. */
+  function checkOffersStep(): boolean {
+    clearErrors(["offers", "amenities"]);
+    if (getValues("offer_mode") === "welcome") {
+      if (cleanAmenities(getValues("amenities")).length > 0) return true;
+      setError("amenities", { type: "custom", message: "러너 편의를 하나 이상 골라 주세요" });
+      return false;
+    }
+    const r = StoreOffersRegisterSchema.safeParse(getValues("offers"));
+    if (r.success) return true;
+    for (const i of r.error.issues) {
+      const path = ["offers", ...i.path].join(".") as "offers";
+      setError(path, { type: "custom", message: i.message });
+    }
+    return false;
+  }
 
   async function onNext() {
     setExtraErr(null);
+    if (step === 4 && !checkOffersStep()) return;
     const extra = current.validateExtra?.({ mainImage });
     if (extra) {
       setExtraErr(extra);
@@ -298,11 +347,15 @@ export function StoreRegisterForm() {
         setSubmitting(false);
         return;
       }
-      const offers = (values.offers as StoreOfferInput[]).map((o) => ({
-        label: o.label ?? null,
-        title: o.title,
-        conditions: o.conditions ?? null,
-      }));
+      // 할인 없이 등록하면 혜택 · 확인 번호 · 앱 소개를 보내지 않는다(적어 둔 혜택 초안은 화면에만 남는다).
+      const welcome = values.offer_mode === "welcome";
+      const offers = welcome
+        ? []
+        : (values.offers as StoreOfferInput[]).map((o) => ({
+            label: o.label ?? null,
+            title: o.title,
+            conditions: o.conditions ?? null,
+          }));
       await storeService.createStore({
         name: values.name,
         category: values.category as StoreCategory,
@@ -324,8 +377,9 @@ export function StoreRegisterForm() {
         photos: photos.filter((p) => p.file).map((p) => p.file as File),
         pin: values.pin,
         offers,
-        confirm_code: values.confirm_code,
-        league_listing: values.league_listing,
+        amenities: cleanAmenities(values.amenities),
+        confirm_code: welcome ? undefined : values.confirm_code,
+        league_listing: welcome ? false : values.league_listing,
       });
       // 표 쓰기 · 승인 대기 · PIN · 확인 번호 해싱 · 혜택 저장 · Discord 알림은
       // 서버 액션 registerStore 가 한 요청 안에서 처리한다.
@@ -518,22 +572,54 @@ export function StoreRegisterForm() {
 
         {step === 4 && (
           <div className="space-y-5">
-            <OfferExamples />
             <Controller
-              name="offers"
+              name="offer_mode"
               control={control}
-              render={({ field }) => {
-                const oe = offerErrorsFrom(errors.offers);
-                return (
-                  <StoreOffersEditor
-                    value={field.value as unknown as StoreOfferDraft[]}
-                    onChange={(next) => field.onChange(next)}
-                    listError={oe.list}
-                    itemErrors={oe.items}
-                    minCount={1}
-                  />
-                );
-              }}
+              render={({ field }) => (
+                <OfferModeChoice
+                  value={field.value as OfferMode}
+                  onChange={(next) => {
+                    field.onChange(next);
+                    clearErrors(["offers", "amenities"]);
+                  }}
+                />
+              )}
+            />
+            {offerMode === "discount" && (
+              <>
+                <OfferExamples />
+                <Controller
+                  name="offers"
+                  control={control}
+                  render={({ field }) => {
+                    const oe = offerErrorsFrom(errors.offers);
+                    return (
+                      <StoreOffersEditor
+                        value={field.value as unknown as StoreOfferDraft[]}
+                        onChange={(next) => field.onChange(next)}
+                        listError={oe.list}
+                        itemErrors={oe.items}
+                        minCount={1}
+                      />
+                    );
+                  }}
+                />
+              </>
+            )}
+            <Controller
+              name="amenities"
+              control={control}
+              render={({ field }) => (
+                <AmenityPicker
+                  value={field.value ?? []}
+                  onChange={(next) => {
+                    field.onChange(next);
+                    if (next.length > 0) clearErrors("amenities");
+                  }}
+                  required={offerMode === "welcome"}
+                  error={errors.amenities?.message as string | undefined}
+                />
+              )}
             />
             <RegisterAppPreview control={control} photoUrl={mainImagePreview} />
           </div>
@@ -705,6 +791,7 @@ export function StoreRegisterForm() {
                 className={`${inputCls} tracking-[0.4em] text-center text-lg`}
               />
             </ValidatedField>
+            {offerMode === "discount" && (
             <ValidatedField
               name="confirm_code"
               label="매장 확인 번호 4자리"
@@ -724,6 +811,8 @@ export function StoreRegisterForm() {
                 className={`${inputCls} tracking-[0.4em] text-center text-lg`}
               />
             </ValidatedField>
+            )}
+            {offerMode === "discount" ? (
             <div className="space-y-1.5 rounded-lg border border-cart-rule p-3">
               <label className="flex items-start gap-2.5 text-[14px] font-semibold text-cart-ink">
                 <input
@@ -738,6 +827,12 @@ export function StoreRegisterForm() {
                 열려요). 매장 수정 화면에서 언제든 끌 수 있어요.
               </p>
             </div>
+            ) : (
+              <p className="rounded-lg border border-cart-rule px-3 py-3 text-[12px] leading-relaxed text-cart-ink-60">
+                런하우스 리그 앱에는 아직 할인 혜택이 있는 매장만 소개돼요. 할인은 등록 뒤 매장 수정 화면에서
+                언제든 더할 수 있어요.
+              </p>
+            )}
             <div className="rounded-lg bg-cart-paper px-3 py-3 text-[12px] leading-relaxed text-cart-ink-60">
               <p className="font-semibold text-cart-ink">신청한 뒤에는</p>
               <ol className="mt-1 list-decimal space-y-0.5 pl-4">
@@ -774,8 +869,11 @@ export function StoreRegisterForm() {
           <ChevronLeft className="w-3.5 h-3.5" />
           이전
         </button>
+        {/* key 를 따로 둔다 — 같은 DOM 버튼을 다시 쓰면 「다음」을 누르는 도중 type 이 submit 으로 바뀌어
+            마지막 단계에 들어서자마자 양식이 제출되고(빈 PIN) 오류가 먼저 보였다. */}
         {isLast ? (
           <button
+            key="submit"
             type="submit"
             disabled={submitting}
             className="flex-1 rounded-md bg-[hsl(var(--lime))] py-2.5 text-[13px] font-semibold text-[hsl(var(--lime-foreground))] disabled:opacity-50"
@@ -784,6 +882,7 @@ export function StoreRegisterForm() {
           </button>
         ) : (
           <button
+            key="next"
             type="button"
             onClick={onNext}
             disabled={submitting}
@@ -1008,10 +1107,11 @@ function RegisterAppPreview({
   control: Control<FormValues>;
   photoUrl: string | null;
 }) {
-  const [name, category, mainAddress, offers] = useWatch({
+  const [name, category, mainAddress, offersRaw, mode, amenities] = useWatch({
     control,
-    name: ["name", "category", "main_address", "offers"],
-  }) as [string, StoreCategory, string, StoreOfferDraft[] | undefined];
+    name: ["name", "category", "main_address", "offers", "offer_mode", "amenities"],
+  }) as [string, StoreCategory, string, StoreOfferDraft[] | undefined, OfferMode, string[] | undefined];
+  const offers = mode === "welcome" ? [] : offersRaw;
   const list = (offers ?? []).map((o) => ({
     label: o.label?.trim() || null,
     title: o.title ?? "",
@@ -1034,11 +1134,20 @@ function RegisterAppPreview({
       </div>
       <div className={`${appPreviewStyles.app} space-y-3 rounded-[24px] p-3`}>
         <p className="px-1 text-[12px] text-[#aeb0b6]">매장 목록</p>
-        <AppStoreListItem name={name} meta={meta} offers={list} photoUrl={photoUrl} />
-        <p className="px-1 pt-1 text-[12px] text-[#aeb0b6]">매장 상세 · 혜택 {list.length}개</p>
+        <AppStoreListItem
+          name={name}
+          meta={meta}
+          offers={list}
+          amenities={amenities ?? []}
+          photoUrl={photoUrl}
+        />
+        <p className="px-1 pt-1 text-[12px] text-[#aeb0b6]">
+          {list.length > 0 ? `매장 상세 · 혜택 ${list.length}개` : "매장 상세"}
+        </p>
         {list.map((o, i) => (
           <AppOfferCard key={i} offer={o} />
         ))}
+        <AppAmenityCard amenities={amenities ?? []} />
       </div>
       <p className="text-[11px] text-cart-ink-40">예시 화면이에요. 앱 「혜택」 메뉴는 곧 열려요.</p>
     </section>

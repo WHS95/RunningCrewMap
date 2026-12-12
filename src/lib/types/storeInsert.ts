@@ -63,8 +63,9 @@ export interface CreateStoreInput {
   logo?: File;            // 매장 로고 (선택). 1:1 정사각 JPEG.
   photos?: File[];        // 추가 사진 (최대 6장)
   pin?: string;           // 4자리. 서버에서 해싱.
-  offers: StoreOfferInput[];   // 러너 혜택 1~3개
-  confirm_code: string;        // 매장 확인 번호 4자리 (PIN 과 달라야 한다)
+  offers: StoreOfferInput[];   // 할인 혜택 0~3개 (0개면 amenities 1개 이상)
+  amenities?: string[];        // 러너 편의 칩 key (src/lib/store/amenities.ts)
+  confirm_code?: string;       // 매장 확인 번호 4자리 — 할인 혜택이 있을 때만 (PIN 과 달라야 한다)
   league_listing: boolean;     // 런하우스 리그 앱 소개 동의
 }
 

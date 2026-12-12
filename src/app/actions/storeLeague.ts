@@ -14,17 +14,22 @@ import {
   codeMatchesStorePin,
   computeStoreRegion,
   hasConfirmCode,
+  loadAmenitiesByStore,
   loadStoreLeagueSettings,
   saveConfirmCode,
   syncStoreOffers,
 } from "@/lib/server/storeLeague";
 import {
+  RUNNER_WELCOME_REQUIRED,
   StoreOffersEditSchema,
+  hasActiveOffer,
+  hasRunnerWelcome,
   offersDigest,
   summarizeOffers,
   type StoreOffer,
   type StoreOfferInput,
 } from "@/lib/store/offers";
+import { cleanAmenities, type StoreAmenity } from "@/lib/store/amenities";
 import { revalidateStoresCache } from "./store";
 import { Limits, RATE_LIMIT_MESSAGE, clientIpHash, hitThrottle } from "@/lib/server/throttle";
 
@@ -40,6 +45,8 @@ export async function updateStoreLeagueSettings(
     leagueListing: boolean;
     /** 바꿀 때만. 빈 값이면 기존 번호를 그대로 둔다. */
     confirmCode?: string;
+    /** 러너 편의 칩 key (2026-12-12). undefined 면 그대로 둔다(「번호 · 앱」 탭 저장). */
+    amenities?: string[];
   }
 ): Promise<{
   success: boolean;
@@ -50,6 +57,7 @@ export async function updateStoreLeagueSettings(
     league_listing: boolean;
     has_confirm_code: boolean;
     confirm_code_set_at: string | null;
+    amenities: StoreAmenity[];
   };
 }> {
   const auth = await authorizeStoreEdit(storeId, token);
@@ -63,6 +71,7 @@ export async function updateStoreLeagueSettings(
   if (!parsed.success) return { success: false, error: firstIssue(parsed.error) };
   const offers = parsed.data as StoreOfferInput[];
   const leagueListing = input?.leagueListing === true;
+  const amenitiesIn = input?.amenities === undefined ? undefined : cleanAmenities(input.amenities);
 
   const code = (input?.confirmCode ?? "").trim();
   if (code) {
@@ -75,33 +84,42 @@ export async function updateStoreLeagueSettings(
     if (await codeMatchesStorePin(storeId, code))
       return { success: false, error: "매장 확인 번호는 수정용 PIN과 다른 번호로 정해 주세요." };
   }
+  const codeReady = !!code || (await hasConfirmCode(storeId));
 
-  // 앱에 소개하려면 켜진 혜택과 확인 번호가 있어야 한다(직원이 혜택 사용을 확인할 번호).
-  if (leagueListing && !offers.some((o) => o.is_active !== false))
+  // 앱에 소개하려면 켜진 할인 혜택과 확인 번호가 있어야 한다(직원이 혜택 사용을 확인할 번호).
+  // 할인 없이 러너 환영만 하는 매장은 앱 쪽 화면이 정해질 때까지 소개하지 않는다.
+  if (leagueListing && !hasActiveOffer(offers))
     return {
       success: false,
-      error: "런하우스 리그 앱에 소개하려면 켜 둔 혜택이 하나 이상 있어야 해요.",
+      error: "런하우스 리그 앱에 소개하려면 켜 둔 할인 혜택이 하나 이상 있어야 해요.",
     };
-  if (leagueListing && !code && !(await hasConfirmCode(storeId)))
+  if (leagueListing && !codeReady)
     return {
       success: false,
       error: "런하우스 리그 앱에 소개하려면 매장 확인 번호를 정해 주세요.",
     };
+  // 켜진 할인 혜택은 직원이 확인 번호로 사용을 확인한다 — 번호 없이 켤 수 없다.
+  if (hasActiveOffer(offers) && !codeReady)
+    return { success: false, error: "할인 혜택을 켜려면 매장 확인 번호를 정해 주세요." };
 
-  // 혜택이 있던 매장은 0개로 만들 수 없다 — 0개가 되면 옛 두 칸(혜택에서 만든 문장)이 그대로 공개되기 때문.
-  // 잠시 멈추려면 혜택을 끈다(켜진 혜택이 없으면 두 칸이 「잠시 쉬고 있어요」로 바뀐다).
-  if (offers.length === 0) {
-    const { count, error: cntErr } = await serverSupabase
-      .from("store_offers")
-      .select("id", { count: "exact", head: true })
-      .eq("store_id", storeId);
-    if (cntErr) return { success: false, error: cntErr.message };
-    if ((count ?? 0) > 0)
-      return {
-        success: false,
-        error: "혜택을 모두 지울 수는 없어요. 잠시 멈추려면 「이 혜택 켜 두기」를 꺼 주세요.",
-      };
-  }
+  const { count, error: cntErr } = await serverSupabase
+    .from("store_offers")
+    .select("id", { count: "exact", head: true })
+    .eq("store_id", storeId);
+  if (cntErr) return { success: false, error: cntErr.message };
+  const curOfferCount = count ?? 0;
+  const curAmenities = (await loadAmenitiesByStore([storeId])).get(storeId) ?? [];
+  const amenities = amenitiesIn ?? curAmenities;
+
+  // 혜택이 있던 매장은 0개로 만들 수 없다 — 할인을 그만두려면 혜택을 끈다(행은 남아 다시 켤 수 있다).
+  if (offers.length === 0 && curOfferCount > 0)
+    return {
+      success: false,
+      error: "혜택을 모두 지울 수는 없어요. 잠시 멈추려면 「이 혜택 켜 두기」를 꺼 주세요.",
+    };
+  // 할인 혜택 또는 러너 편의 중 하나는 있어야 한다(2026-12-12). 둘 다 없던 옛 매장(직접 적은 글)은 그대로 둔다.
+  if (!hasRunnerWelcome(offers, amenities) && (curOfferCount > 0 || curAmenities.length > 0))
+    return { success: false, error: `${RUNNER_WELCOME_REQUIRED}.` };
 
   const sync = await syncStoreOffers(storeId, offers);
   if (sync.error) return { success: false, error: sync.error };
@@ -115,14 +133,18 @@ export async function updateStoreLeagueSettings(
     if (saved.error) return { success: false, error: saved.error };
     patch.confirm_code_set_at = saved.setAt;
   }
-  // 혜택이 있으면 기존 웹 화면용 두 칸을 다시 만든다. 없으면(기존 매장) 옛 글을 그대로 둔다.
-  if (offers.length > 0) Object.assign(patch, summarizeOffers(offers));
+  // 편의는 바뀌었을 때만 쓴다 — 마이그레이션 전(열 없음)에도 편의를 건드리지 않는 저장은 된다.
+  if (amenitiesIn !== undefined && amenitiesIn.join(",") !== curAmenities.join(","))
+    patch.amenities = amenitiesIn;
+  // 혜택 · 편의가 있으면 기존 웹 화면용 두 칸을 다시 만든다(켠 할인이 없으면 편의 문장 — 옛 할인 문장이 남지 않게).
+  // 둘 다 없으면(옛 매장) 직접 적은 글을 그대로 둔다.
+  if (hasRunnerWelcome(offers, amenities)) Object.assign(patch, summarizeOffers(offers, amenities));
 
   const { error } = await serverSupabase.from("stores").update(patch).eq("id", storeId);
   if (error) return { success: false, error: error.message };
 
   await revalidateStoresCache();
-  void notifyStoreLeagueEdit(storeId, offers, leagueListing, !!code, auth.isAdmin);
+  void notifyStoreLeagueEdit(storeId, offers, amenities, leagueListing, !!code, auth.isAdmin);
   const after = await loadStoreLeagueSettings(storeId);
   return {
     success: true,
@@ -131,6 +153,7 @@ export async function updateStoreLeagueSettings(
       league_listing: after.league_listing,
       has_confirm_code: after.has_confirm_code,
       confirm_code_set_at: after.confirm_code_set_at,
+      amenities: after.amenities,
     },
   };
 }
@@ -138,6 +161,7 @@ export async function updateStoreLeagueSettings(
 async function notifyStoreLeagueEdit(
   storeId: string,
   offers: StoreOfferInput[],
+  amenities: readonly string[],
   leagueListing: boolean,
   codeChanged: boolean,
   byAdmin: boolean
@@ -156,7 +180,7 @@ async function notifyStoreLeagueEdit(
             color: 0x6b8e5a,
             description: `store id: ${storeId}${byAdmin ? " (관리자)" : ""}`,
             fields: [
-              { name: "혜택", value: offersDigest(offers).slice(0, 1000) },
+              { name: "혜택", value: offersDigest(offers, amenities).slice(0, 1000) },
               { name: "리그 앱 소개", value: leagueListing ? "동의" : "안 함", inline: true },
               { name: "확인 번호", value: codeChanged ? "새로 정함" : "그대로", inline: true },
             ],

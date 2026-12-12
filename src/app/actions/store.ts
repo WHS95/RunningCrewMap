@@ -26,11 +26,14 @@ import {
   hashConfirmCode,
 } from "@/lib/server/storeLeague";
 import {
-  StoreOffersRegisterSchema,
+  RUNNER_WELCOME_REQUIRED,
+  StoreOffersEditSchema,
+  hasRunnerWelcome,
   offersDigest,
   summarizeOffers,
   type StoreOfferInput,
 } from "@/lib/store/offers";
+import { cleanAmenities } from "@/lib/store/amenities";
 
 // 서버 액션은 공개 POST 엔드포인트다. 미들웨어는 /admin 페이지 요청만 막고 `auth=true`
 // 쿠키는 서명이 없어 누구나 만들 수 있으므로, 관리자 권한은 서명 쿠키(admin_sig)까지
@@ -83,10 +86,12 @@ export interface RegisterStorePayload {
   logo_thumb_url?: string | null;
   /** storePhotos 버킷 공개 URL (최대 6장) */
   photo_urls?: string[];
-  /** 러너 혜택 1~3개 (2026-12-09). verification_method · reward_description 은 서버가 여기서 만든다. */
+  /** 할인 혜택 0~3개 (2026-12-09, 0개는 2026-12-12부터). verification_method · reward_description 은 서버가 여기서 만든다. */
   offers: StoreOfferInput[];
-  /** 매장 확인 번호 4자리 — 직원이 러너 폰에 눌러 혜택 사용을 확인한다. 수정용 PIN 과 달라야 한다. */
-  confirm_code: string;
+  /** 러너 편의 칩 key (src/lib/store/amenities.ts). 할인 혜택이 0개면 1개 이상. */
+  amenities?: string[];
+  /** 매장 확인 번호 4자리 — 할인 혜택이 있을 때만. 직원이 러너 폰에 눌러 혜택 사용을 확인한다. 수정용 PIN 과 달라야 한다. */
+  confirm_code?: string;
   /** 런하우스 리그 앱 소개 동의 */
   league_listing: boolean;
 }
@@ -142,22 +147,30 @@ export async function registerStore(
   if (!(STORE_CATEGORIES as readonly string[]).includes(payload.category))
     return { success: false, error: "카테고리를 확인해 주세요." };
 
-  // 러너 혜택 · 매장 확인 번호 (2026-12-09). 확인 번호는 PIN 과 달리 건너뛰지 않고 거부한다.
-  const offersParsed = StoreOffersRegisterSchema.safeParse(payload.offers);
+  // 할인 혜택 0~3개 + 러너 편의 (2026-12-12 「할인 없이 러너 환영만」). 둘 중 하나는 꼭 있어야 한다.
+  // 할인 혜택이 있으면 매장 확인 번호도 필수(직원이 혜택 사용을 확인하는 번호) — PIN 과 달리 건너뛰지 않고 거부한다.
+  const offersParsed = StoreOffersEditSchema.safeParse(payload.offers ?? []);
   if (!offersParsed.success)
     return {
       success: false,
       error: offersParsed.error.issues[0]?.message ?? "러너 혜택을 확인해 주세요.",
     };
   const offers = offersParsed.data as StoreOfferInput[];
-  const confirmCode = typeof payload.confirm_code === "string" ? payload.confirm_code.trim() : "";
-  const codeErr = await checkConfirmCode(confirmCode);
-  if (codeErr) return { success: false, error: codeErr };
-  if (options?.pin && options.pin === confirmCode)
-    return { success: false, error: "매장 확인 번호는 수정용 PIN과 다른 번호로 정해 주세요." };
-  const leagueListing = payload.league_listing === true;
-  // 기존 웹 화면(매장 상세 · 목록)이 읽는 두 칸 — 혜택에서 서버가 만든다.
-  const legacy = summarizeOffers(offers);
+  const amenities = cleanAmenities(payload.amenities);
+  if (!hasRunnerWelcome(offers, amenities))
+    return { success: false, error: `${RUNNER_WELCOME_REQUIRED}.` };
+  const confirmCode =
+    offers.length > 0 && typeof payload.confirm_code === "string" ? payload.confirm_code.trim() : "";
+  if (offers.length > 0) {
+    const codeErr = await checkConfirmCode(confirmCode);
+    if (codeErr) return { success: false, error: codeErr };
+    if (options?.pin && options.pin === confirmCode)
+      return { success: false, error: "매장 확인 번호는 수정용 PIN과 다른 번호로 정해 주세요." };
+  }
+  // 리그 앱 소개는 지금처럼 할인 혜택이 있어야 켠다(할인 없는 매장을 앱이 어떻게 보여 줄지 정하기 전까지).
+  const leagueListing = payload.league_listing === true && offers.length > 0;
+  // 기존 웹 화면(매장 상세 · 목록)이 읽는 두 칸 — 혜택(없으면 편의)에서 서버가 만든다.
+  const legacy = summarizeOffers(offers, amenities);
 
   const texts: Record<string, string | null> = {};
   for (const [k, max] of Object.entries(STORE_TEXT_LIMITS)) {
@@ -199,9 +212,9 @@ export async function registerStore(
   // 해시(bcrypt cost 12)는 느리다 — PIN · 확인 번호 둘 다 DB 쓰기 "전에" 끝낸다.
   // 그래야 함수가 시간 제한에 걸려도 반쯤 저장된 매장이 남지 않는다(2026-12-11 「와일드 윗」 사고).
   const tChecked = Date.now();
-  let confirmHash: string;
+  let confirmHash: string | null = null;
   try {
-    confirmHash = await hashConfirmCode(confirmCode);
+    if (confirmCode) confirmHash = await hashConfirmCode(confirmCode);
   } catch (e) {
     console.error("[store] confirm code hash failed:", e);
     return { success: false, error: "매장 등록에 실패했습니다. 잠시 후 다시 시도해 주세요." };
@@ -247,6 +260,8 @@ export async function registerStore(
       reward_description: legacy.reward_description,
       league_listing: leagueListing,
       ...regionFromAddress(mainAddress),
+      // 편의를 고른 매장만 열을 쓴다 — 할인 매장 등록은 마이그레이션 전에도 그대로 된다.
+      ...(amenities.length > 0 ? { amenities } : {}),
     })
     .select("id, edit_token")
     .single();
@@ -309,7 +324,7 @@ export async function registerStore(
       lng: longitude,
       description: texts.description,
       instagram: texts.instagram,
-      offersSummary: offersDigest(offers),
+      offersSummary: offersDigest(offers, amenities),
       leagueListing,
     },
     editToken
@@ -323,10 +338,12 @@ async function saveRegisterLeague(
   storeId: string,
   offers: StoreOfferInput[],
   confirmCode: string,
-  confirmHash: string
+  confirmHash: string | null
 ): Promise<string | null> {
   const offersRes = await insertStoreOffers(storeId, offers);
   if (offersRes.error) return offersRes.error;
+  // 할인 없이 러너 환영만 — 확인 번호가 없다(혜택 사용 확인 흐름이 없다).
+  if (!confirmCode || !confirmHash) return null;
   const codeRes = await saveConfirmCode(storeId, confirmCode, confirmHash);
   if (codeRes.error || !codeRes.setAt) return codeRes.error ?? "confirm code not saved";
   const { error } = await serverSupabase

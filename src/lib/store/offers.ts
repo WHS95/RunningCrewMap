@@ -15,8 +15,13 @@
 //    (DB 는 char_length = 코드 포인트 수, 여기서는 Array.from().length 로 같은 기준).
 // ⚠️ 기존 웹 화면은 stores.verification_method · reward_description 을 그대로 보여 준다.
 //    혜택이 있는 매장은 서버가 이 파일의 summarizeOffers() 로 두 칸을 다시 채운다(호환).
+//
+// 2026-12-12 사장님 결정 「할인 없이 러너 환영만」: 할인 혜택 0개로도 등록할 수 있다. 대신 러너 편의
+// (src/lib/store/amenities.ts)를 1개 이상 고른다. 규칙: 할인 혜택 1~3개 또는 편의 1개 이상
+// (hasRunnerWelcome). 할인이 없는 매장은 확인 번호 · 「혜택 사용」 흐름이 없다.
 
 import { z } from "zod";
+import { amenitiesText, cleanAmenities } from "./amenities";
 
 export const STORE_OFFER_MAX = 3;
 export const OFFER_TITLE_MAX = 40;
@@ -121,11 +126,31 @@ export function describeOffer(
   return `${label ? `[${label}] ` : ""}${title}${cond ? ` (${cond})` : ""}`;
 }
 
+/** 켜진 할인 혜택이 있는지(문구가 빈 것은 빼고). */
+export function hasActiveOffer(offers: Pick<StoreOfferInput, "title" | "is_active">[]): boolean {
+  return offers.some((o) => o.is_active !== false && o.title.trim().length > 0);
+}
+
+/** 등록 · 수정 공통 규칙: 할인 혜택 1개 이상(켜짐 여부 무관) 또는 러너 편의 1개 이상. */
+export function hasRunnerWelcome(offers: unknown[], amenities: readonly string[]): boolean {
+  return offers.length > 0 || cleanAmenities(amenities).length > 0;
+}
+
+export const RUNNER_WELCOME_REQUIRED = "할인 혜택을 넣거나 러너 편의를 하나 이상 골라 주세요";
+
+/** 할인 없는 매장의 옛 「인증 방법」 칸 — 확인 흐름이 없다는 뜻만. */
+export const NO_DISCOUNT_VERIFICATION_TEXT = "따로 확인하지 않아요. 크루원이면 편하게 들러 주세요.";
+
 /**
  * 혜택 → 기존 웹 화면용 두 칸(verification_method · reward_description).
- * 켜져 있는 혜택만 쓴다. 켜진 혜택이 하나도 없으면 「잠시 쉬고 있어요」 문장을 돌려준다.
+ * 켜져 있는 혜택만 쓴다. 켜진 혜택이 없으면:
+ *   - 러너 편의가 있으면 「할인 없이 러너를 반겨요 / 러너 편의: 물 · 화장실」(옛 할인 문장이 남지 않게)
+ *   - 편의도 없으면 「잠시 쉬고 있어요」
  */
-export function summarizeOffers(offers: StoreOfferInput[]): {
+export function summarizeOffers(
+  offers: StoreOfferInput[],
+  amenities: readonly string[] = []
+): {
   verification_method: string;
   reward_description: string;
 } {
@@ -133,6 +158,12 @@ export function summarizeOffers(offers: StoreOfferInput[]): {
     (o) => o.is_active !== false && o.title.trim().length > 0
   );
   if (active.length === 0) {
+    const perks = amenitiesText(amenities);
+    if (perks)
+      return {
+        verification_method: NO_DISCOUNT_VERIFICATION_TEXT,
+        reward_description: `할인 없이 러너를 반겨요.\n러너 편의: ${perks}`,
+      };
     const paused = "지금은 혜택을 잠시 쉬고 있어요.";
     return { verification_method: paused, reward_description: paused };
   }
@@ -144,9 +175,11 @@ export function summarizeOffers(offers: StoreOfferInput[]): {
 }
 
 /** Discord 알림용 짧은 요약 (여러 줄). */
-export function offersDigest(offers: StoreOfferInput[]): string {
-  if (offers.length === 0) return "혜택 없음";
+export function offersDigest(offers: StoreOfferInput[], amenities: readonly string[] = []): string {
+  const perks = amenitiesText(amenities);
+  const tail = perks ? `\n러너 편의: ${perks}` : "";
+  if (offers.length === 0) return `할인 없음${tail}`;
   return offers
     .map((o) => `${describeOffer(o)}${o.is_active === false ? " (멈춤)" : ""}`)
-    .join("\n");
+    .join("\n") + tail;
 }

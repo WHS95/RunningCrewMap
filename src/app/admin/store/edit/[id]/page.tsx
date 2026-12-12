@@ -58,6 +58,7 @@ export default async function AdminStoreEditPage({ params }: Props) {
       league_listing: league.league_listing,
       has_confirm_code: league.has_confirm_code,
       confirm_code_set_at: league.confirm_code_set_at,
+      amenities: league.amenities,
     },
   };
 
