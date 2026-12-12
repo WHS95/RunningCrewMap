@@ -22,11 +22,13 @@ import {
   X,
 } from "lucide-react";
 import {
+  AppAmenityCard,
   AppOfferCard,
   AppStoreListItem,
   appPreviewStyles as ap,
 } from "@/components/store/appPreview/AppPreview";
 import { cleanOptional, type StoreOfferView } from "@/lib/store/offers";
+import type { StoreAmenity } from "@/lib/store/amenities";
 import {
   STORE_CATEGORIES,
   STORE_CATEGORY_LABELS,
@@ -43,6 +45,8 @@ interface PhoneStore {
   hood: string;
   hours: string;
   offers: StoreOfferView[];
+  /** 러너 편의 칩 key (2026-12-12) — 할인 없는 매장은 이것만 */
+  amenities?: StoreAmenity[];
   /** 지도 위 자리(지도 칸 기준 %) */
   x: number;
   y: number;
@@ -68,6 +72,7 @@ const STORES: PhoneStore[] = [
       ex("러닝 인증", "오늘 5km 뛰고 오면 아메리카노 사이즈업", "오늘 5km 이상 달린 러닝 기록을 직원에게 보여 주세요."),
       ex("크루 단체", "정기런 끝나고 5명 이상 오면 디저트 하나", "같은 크루원 5명 이상이 함께 왔을 때, 크루마다 하루 한 번"),
     ],
+    amenities: ["water", "restroom", "bag_storage"],
     x: 30,
     y: 58,
     km: "850m",
@@ -116,7 +121,9 @@ const STORES: PhoneStore[] = [
     dong: "합정동",
     hood: "마포구 합정동",
     hours: "매일 09:00–20:00",
-    offers: [ex(null, "음료 500원 할인")],
+    // 할인 없이 러너 환영만 하는 매장 예시 — 「혜택 사용」 흐름 없이 편의만 보인다.
+    offers: [],
+    amenities: ["water", "restroom", "group_seating", "meetup_spot"],
     x: 47,
     y: 30,
     km: "1.1km",
@@ -287,6 +294,7 @@ export function StoreIntroClient() {
                   name={selStore.name}
                   meta={`${STORE_CATEGORY_LABELS[selStore.cat]} · ${selStore.dong}${myLoc ? ` · 내 위치에서 ${selStore.km}` : ""}`}
                   offers={selStore.offers}
+                  amenities={selStore.amenities}
                   highlight={selStore.mine && tips.map ? s.ring : undefined}
                   onClick={() => {
                     setTips((t) => ({ ...t, map: false }));
@@ -374,7 +382,7 @@ export function StoreIntroClient() {
           tabIndex={detailTab === "offers" ? 0 : -1}
           onClick={() => setDetailTab("offers")}
         >
-          혜택 {cur.offers.length}
+          {cur.offers.length > 0 ? `혜택 ${cur.offers.length}` : "러너 편의"}
         </button>
         <button
           type="button"
@@ -391,7 +399,9 @@ export function StoreIntroClient() {
       {detailTab === "offers" ? (
         <div role="tabpanel" id="intro-panel-offers" aria-labelledby="intro-tab-offers">
           <div className={s.sub} style={{ fontSize: 13, paddingTop: 14 }}>
-            혜택과 조건은 매장이 정해요. 매장에 도착한 뒤에 눌러 주세요.
+            {cur.offers.length > 0
+              ? "혜택과 조건은 매장이 정해요. 매장에 도착한 뒤에 눌러 주세요."
+              : "할인 없이 러너를 반기는 매장이에요. 아래 편의를 쓸 수 있어요."}
           </div>
           <div style={{ paddingTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
             {cur.offers.map((o, i) => (
@@ -414,6 +424,7 @@ export function StoreIntroClient() {
                 )}
               </div>
             ))}
+            <AppAmenityCard amenities={cur.amenities ?? []} />
           </div>
         </div>
       ) : (

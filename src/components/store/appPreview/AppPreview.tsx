@@ -4,6 +4,7 @@
 
 import { Coffee } from "lucide-react";
 import { OFFER_LABEL_PRESETS, cleanOptional, type StoreOfferView } from "@/lib/store/offers";
+import { amenityLabel, cleanAmenities } from "@/lib/store/amenities";
 import s from "./appPreview.module.css";
 
 export const appPreviewStyles = s;
@@ -29,6 +30,7 @@ export function AppStoreListItem({
   name,
   meta,
   offers,
+  amenities = [],
   photoUrl,
   onClick,
   highlight,
@@ -36,11 +38,16 @@ export function AppStoreListItem({
   name: string;
   meta: string;
   offers: StoreOfferView[];
+  /** 러너 편의 칩 key — 할인 혜택이 없으면 혜택 줄 대신 이걸 보여 준다(2026-12-12). */
+  amenities?: readonly string[];
   photoUrl?: string | null;
   onClick?: () => void;
   highlight?: string;
 }) {
   const first = offers[0];
+  const perks = cleanAmenities(amenities).map((k) => amenityLabel(k)!);
+  // 할인 혜택이 없으면(할인 없이 러너 환영만) 혜택 줄 대신 편의를 보여 준다.
+  const welcomeOnly = offers.length === 0;
   const labels = Array.from(
     new Set(offers.map((o) => cleanOptional(o.label)).filter((l): l is string => !!l))
   );
@@ -64,8 +71,28 @@ export function AppStoreListItem({
         </span>
         <span className={s.meta}>{meta}</span>
         <span className={s.ben}>
-          {first?.title.trim() ? first.title : <i className={s.placeholder}>{TITLE_PLACEHOLDER}</i>}
+          {welcomeOnly ? (
+            "할인 없이 러너 환영"
+          ) : first?.title.trim() ? (
+            first.title
+          ) : (
+            <i className={s.placeholder}>{TITLE_PLACEHOLDER}</i>
+          )}
         </span>
+        {welcomeOnly && perks.length > 0 && (
+          <span className={s.tags}>
+            {perks.slice(0, 3).map((p) => (
+              <span key={p} className={s.tag}>
+                {p}
+              </span>
+            ))}
+            {perks.length > 3 && (
+              <span className={s.meta} style={{ lineHeight: "24px" }}>
+                +{perks.length - 3}
+              </span>
+            )}
+          </span>
+        )}
         {(labels.length > 0 || offers.length > 1) && (
           <span className={s.tags}>
             {labels.map((l) => (
@@ -126,6 +153,27 @@ export function AppOfferCard({
       >
         {useLabel}
       </button>
+    </div>
+  );
+}
+
+/** 매장 상세의 러너 편의 카드 — 「사용」 버튼 · 확인 번호 흐름이 없다(2026-12-12). */
+export function AppAmenityCard({ amenities }: { amenities: readonly string[] }) {
+  const perks = cleanAmenities(amenities).map((k) => amenityLabel(k)!);
+  if (perks.length === 0) return null;
+  return (
+    <div className={s.bcard}>
+      <div className={s.h}>러너 편의</div>
+      <div className={s.tags}>
+        {perks.map((p) => (
+          <span key={p} className={s.tag}>
+            {p}
+          </span>
+        ))}
+      </div>
+      <div className={s.mute} style={{ fontSize: 13 }}>
+        크루원이면 따로 보여 주지 않아도 돼요.
+      </div>
     </div>
   );
 }

@@ -13,6 +13,7 @@ import {
   type StoreOfferInput,
   type StoreOfferView,
 } from "@/lib/store/offers";
+import { cleanAmenities, type StoreAmenity } from "@/lib/store/amenities";
 
 export interface StoreLeagueSettings {
   offers: StoreOffer[];
@@ -21,6 +22,8 @@ export interface StoreLeagueSettings {
   confirm_code_set_at: string | null;
   region_sido: string | null;
   region_sigungu: string | null;
+  /** 러너 편의 칩 (2026-12-12). 열이 없거나 읽기에 실패하면 빈 배열. */
+  amenities: StoreAmenity[];
 }
 
 const OFFER_COLUMNS = "id, label, title, conditions, is_active, sort";
@@ -62,7 +65,32 @@ export async function loadStoreLeagueSettings(
     confirm_code_set_at: s.confirm_code_set_at ?? null,
     region_sido: s.region_sido ?? null,
     region_sigungu: s.region_sigungu ?? null,
+    amenities: (await loadAmenitiesByStore([storeId])).get(storeId) ?? [],
   };
+}
+
+/**
+ * 러너 편의 칩을 매장별로 — 매장 목록 쿼리와 따로 읽는다. 열이 아직 없거나(마이그레이션 전) 실패하면
+ * 빈 맵이라 매장 목록 · 상세 · 수정 화면은 그대로 열린다(migrations/2026-12-12-store-amenities.sql).
+ */
+export async function loadAmenitiesByStore(
+  storeIds: string[]
+): Promise<Map<string, StoreAmenity[]>> {
+  const out = new Map<string, StoreAmenity[]>();
+  if (storeIds.length === 0) return out;
+  const { data, error } = await serverSupabase
+    .from("stores")
+    .select("id, amenities")
+    .in("id", storeIds);
+  if (error) {
+    console.warn("[storeLeague] amenities read:", error.message);
+    return out;
+  }
+  for (const r of (data ?? []) as Array<{ id: string; amenities?: unknown }>) {
+    const list = cleanAmenities(r.amenities);
+    if (list.length > 0) out.set(r.id, list);
+  }
+  return out;
 }
 
 /**

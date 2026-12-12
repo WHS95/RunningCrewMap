@@ -175,6 +175,7 @@ class StoreService {
         logo_thumb_url: logo?.thumbUrl ?? null,
         photo_urls: photoUrls,
         offers: input.offers,
+        amenities: input.amenities,
         confirm_code: input.confirm_code,
         league_listing: input.league_listing,
       },

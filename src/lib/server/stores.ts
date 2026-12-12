@@ -4,7 +4,7 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { serverSupabase } from "./supabase";
 import type { Store, StoreCategory } from "@/lib/types/store";
-import { loadActiveOffersByStore } from "./storeLeague";
+import { loadActiveOffersByStore, loadAmenitiesByStore } from "./storeLeague";
 
 export const STORES_CACHE_TAG = "stores";
 const STORES_CACHE_TTL_SECS = 60;
@@ -89,13 +89,22 @@ async function fetchStoresFromDb(): Promise<Store[]> {
   if (error) throw error;
   const stores = (data as DbStoreRow[]).map(transformStore);
   // 켜진 러너 혜택 — 따로 읽어 붙인다(마이그레이션 전이거나 실패해도 매장 목록은 그대로 나온다).
-  const offers = await loadActiveOffersByStore(stores.map((s) => s.id));
-  return stores.map((s) => (offers.has(s.id) ? { ...s, offers: offers.get(s.id) } : s));
+  // 러너 편의 칩도 따로 읽는다(열이 없거나 실패해도 목록은 그대로).
+  const ids = stores.map((s) => s.id);
+  const [offers, amenities] = await Promise.all([
+    loadActiveOffersByStore(ids),
+    loadAmenitiesByStore(ids),
+  ]);
+  return stores.map((s) => ({
+    ...s,
+    ...(offers.has(s.id) ? { offers: offers.get(s.id) } : {}),
+    ...(amenities.has(s.id) ? { amenities: amenities.get(s.id) } : {}),
+  }));
 }
 
 const fetchStoresCached = unstable_cache(
   fetchStoresFromDb,
-  ["server-stores-v2"],
+  ["server-stores-v3"],
   { revalidate: STORES_CACHE_TTL_SECS, tags: [STORES_CACHE_TAG] }
 );
 
@@ -136,10 +145,16 @@ export const getStoreByIdAdmin = cache(
     if (error) throw error;
     if (!data) return null;
     const row = data as DbStoreRow & { is_visible: boolean };
-    const offers = (await loadActiveOffersByStore([row.id])).get(row.id);
+    const [offerMap, amenityMap] = await Promise.all([
+      loadActiveOffersByStore([row.id]),
+      loadAmenitiesByStore([row.id]),
+    ]);
+    const offers = offerMap.get(row.id);
+    const amenities = amenityMap.get(row.id);
     return {
       ...transformStore(row),
       ...(offers ? { offers } : {}),
+      ...(amenities ? { amenities } : {}),
       is_visible: row.is_visible,
     };
   }

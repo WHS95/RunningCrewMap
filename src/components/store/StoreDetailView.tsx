@@ -17,11 +17,13 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  HandHeart,
 } from "lucide-react";
 import { StoreCategoryIcon } from "./StoreCategoryIcon";
 import { StoreLocationMiniMap } from "./StoreLocationMiniMap";
 import { hasStoreCoords, kakaoMapHref, naverMapHref } from "@/lib/store/mapLinks";
 import { OFFER_LABEL_PRESETS } from "@/lib/store/offers";
+import { AmenityChips } from "./StoreAmenities";
 
 type TabType = "info" | "photos";
 
@@ -53,6 +55,9 @@ export function StoreDetailView({ store }: { store: Store }) {
   const naverHref = naverMapHref(store);
   const kakaoHref = kakaoMapHref(store);
   const offers = store.offers ?? [];
+  const amenities = store.amenities ?? [];
+  // 할인 혜택도 편의도 없는 옛 매장만 직접 적은 「인증 방법 · 혜택」 칸을 보여 준다.
+  const showLegacy = offers.length === 0 && amenities.length === 0;
 
   // 카테고리별 fallback 로고 배경색
   const categoryColorMap: Record<string, string> = {
@@ -219,6 +224,25 @@ export function StoreDetailView({ store }: { store: Store }) {
               </section>
             )}
 
+            {/* 러너 편의 (2026-12-12) — 할인 없는 매장은 「사용」 · 확인 번호 흐름 없이 편의만 보인다 */}
+            {amenities.length > 0 && (
+              <section aria-labelledby="store-amenities-title" className="space-y-2">
+                <h3
+                  id="store-amenities-title"
+                  className="flex items-center gap-1.5 px-0.5 text-[13px] font-semibold text-cart-ink"
+                >
+                  <HandHeart className="w-4 h-4 text-[hsl(var(--lime))]" />
+                  {offers.length > 0 ? "러너 편의" : "할인 없이 러너 환영"}
+                </h3>
+                <AmenityChips amenities={amenities} />
+                {offers.length === 0 && (
+                  <p className="px-0.5 text-[11px] text-muted-foreground">
+                    크루원이면 따로 보여 주지 않아도 돼요. 편하게 들러 주세요.
+                  </p>
+                )}
+              </section>
+            )}
+
             {/* 정보 카드 목록 */}
             <div className="grid grid-cols-1 gap-2">
               {/* 위치 — 주소 + 매장 핀 지도 + 네이버 지도 · 카카오맵 버튼.
@@ -293,7 +317,7 @@ export function StoreDetailView({ store }: { store: Store }) {
               )}
 
               {/* 인증 방법 (옛 매장 — 러너 혜택이 없을 때만) */}
-              {offers.length === 0 && store.verification_method && (
+              {showLegacy && store.verification_method && (
                 <div className="flex items-start gap-2 p-2.5 rounded-[4px] bg-cart-paper border border-cart-rule">
                   <ShieldCheck className="w-4 h-4 text-muted-foreground flex-shrink-0 mt-0.5" />
                   <div className="flex-1 min-w-0">
@@ -306,7 +330,7 @@ export function StoreDetailView({ store }: { store: Store }) {
               )}
 
               {/* 혜택 (옛 매장 — 러너 혜택이 없을 때만) */}
-              {offers.length === 0 && store.reward_description && (
+              {showLegacy && store.reward_description && (
                 <div className="flex items-start gap-2 p-2.5 rounded-[4px] bg-cart-paper border border-cart-rule">
                   <Gift className="w-4 h-4 text-muted-foreground flex-shrink-0 mt-0.5" />
                   <div className="flex-1 min-w-0">
