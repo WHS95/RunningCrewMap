@@ -303,7 +303,7 @@ export function StoreRegisterForm() {
         title: o.title,
         conditions: o.conditions ?? null,
       }));
-      const { id } = await storeService.createStore({
+      await storeService.createStore({
         name: values.name,
         category: values.category as StoreCategory,
         description: values.description,
@@ -329,7 +329,8 @@ export function StoreRegisterForm() {
       });
       // 표 쓰기 · 승인 대기 · PIN · 확인 번호 해싱 · 혜택 저장 · Discord 알림은
       // 서버 액션 registerStore 가 한 요청 안에서 처리한다.
-      router.push(`/store/${id}?registered=1`);
+      // 새 매장은 승인 전이라 상세(/store/[id])가 404 — 신청 완료 화면으로 보낸다.
+      router.push("/store/register/done");
     } catch (e) {
       setTopErr(e instanceof Error ? e.message : String(e));
     } finally {
