@@ -13,6 +13,8 @@
 // - 한국 밖 좌표 · 너무 긴 문자열은 버린다.
 import "server-only";
 import { parseStoreRegion } from "@/lib/store/region";
+import { storeCategoryFromNaver } from "@/lib/store/naverCategory";
+import type { StoreCategory } from "@/lib/types/store";
 import {
   hoursFromNaver,
   type BusinessHoursDraft,
@@ -36,11 +38,16 @@ export interface NaverPlaceResult {
   instagram: string | null;
   /** 요일별 영업시간 */
   hours: BusinessHoursDraft | null;
+  /** 네이버 업종 글 그대로(예: 「카페,디저트」) */
+  categoryName: string | null;
+  /** 우리 업종으로 옮긴 값 — 확실하지 않으면 null(사장님이 고른다) */
+  category: StoreCategory | null;
 }
 
 export type NaverPlaceLookup =
   | { ok: true; place: NaverPlaceResult }
-  | { ok: false; error: string };
+  /** reason "not_found": 네이버 링크는 맞는데 장소를 못 읽었다 — 부르는 쪽이 다음 할 일을 덧붙인다. */
+  | { ok: false; error: string; reason?: "not_naver" | "not_found" };
 
 const NAVER_HOSTS = new Set([
   "naver.me",
@@ -58,8 +65,7 @@ const MAX_INPUT = 2000;
 
 const ERR_NOT_NAVER =
   "네이버 지도 링크가 아니에요. 네이버 지도에서 매장을 찾아 「공유」로 받은 링크를 붙여 넣어 주세요.";
-const ERR_NOT_FOUND =
-  "링크에서 매장 주소를 찾지 못했어요. 아래에서 주소를 검색하거나 지도에서 핀을 찍어 주세요.";
+const ERR_NOT_FOUND = "링크에서 매장 주소를 찾지 못했어요.";
 
 function isNaverHost(u: URL) {
   return (u.protocol === "https:" || u.protocol === "http:") && NAVER_HOSTS.has(u.hostname);
@@ -144,6 +150,7 @@ function clean(v: unknown, max: number): string | null {
 
 interface PlaceDetail {
   name?: unknown;
+  category?: unknown;
   roadAddress?: unknown;
   address?: unknown;
   coordinate?: { x?: unknown; y?: unknown } | null;
@@ -224,6 +231,7 @@ export function readPlaceDetail(html: string, id: string): PlaceDetail | null {
   const coord = chunk.match(/"coordinate":\{[^}]*?"x":"([\d.]+)","y":"([\d.]+)"/);
   return {
     name: str("name"),
+    category: str("category"),
     roadAddress: str("roadAddress"),
     address: str("address"),
     phone: str("phone"),
@@ -272,6 +280,8 @@ async function lookupPlace(id: string): Promise<NaverPlaceResult | null> {
     phone,
     instagram,
     hours: hoursFromNaver(d.newBusinessHours?.[0]),
+    categoryName: clean(d.category, 60),
+    category: storeCategoryFromNaver(clean(d.category, 60)),
   };
 }
 
@@ -312,7 +322,7 @@ async function geocode(query: string): Promise<{ lat: number; lng: number; addre
 export async function lookupNaverPlace(input: string): Promise<NaverPlaceLookup> {
   const text = input.slice(0, MAX_INPUT);
   const url = extractUrl(text);
-  if (url && !isNaverHost(url)) return { ok: false, error: ERR_NOT_NAVER };
+  if (url && !isNaverHost(url)) return { ok: false, error: ERR_NOT_NAVER, reason: "not_naver" };
 
   let placeId: string | null = null;
   if (url) {
@@ -340,11 +350,13 @@ export async function lookupNaverPlace(input: string): Promise<NaverPlaceLookup>
           phone: null,
           instagram: null,
           hours: null,
+          categoryName: null,
+          category: null,
         },
       };
     }
   }
 
-  if (!url) return { ok: false, error: ERR_NOT_NAVER };
-  return { ok: false, error: ERR_NOT_FOUND };
+  if (!url) return { ok: false, error: ERR_NOT_NAVER, reason: "not_naver" };
+  return { ok: false, error: ERR_NOT_FOUND, reason: "not_found" };
 }

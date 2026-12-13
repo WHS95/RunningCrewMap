@@ -11,7 +11,7 @@ import {
 } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check, X, ChevronLeft, Upload } from "lucide-react";
+import { Check, X, ChevronLeft, Loader2, MapPin, Upload } from "lucide-react";
 import {
   STORE_CATEGORIES,
   STORE_CATEGORY_LABELS,
@@ -50,12 +50,14 @@ import {
   type BusinessHoursDraft,
 } from "@/lib/store/businessHours";
 import type { NaverPlaceResult } from "@/lib/server/naverPlace";
+import { lookupNaverPlaceAction } from "@/app/actions/naverPlace";
 import { KickerLabel } from "@/components/design/cartographic";
 
 const Schema = z
   .object({
     name: z.string().min(1, "이름을 입력해 주세요").max(100, "100자 이내"),
-    category: z.enum(STORE_CATEGORIES),
+    // 링크로 불러왔는데 업종을 모르면 빈 값으로 두고 사장님이 고르게 한다.
+    category: z.enum(STORE_CATEGORIES, { errorMap: () => ({ message: "업종을 골라 주세요" }) }),
     main_address: z
       .string()
       .min(2, "주소를 정확히 입력해 주세요")
@@ -117,57 +119,95 @@ interface StepDef {
   validateExtra?: (s: { mainImage: File | null }) => string | null;
 }
 
-const STEPS: StepDef[] = [
-  {
+// 첫 화면은 네이버 지도 링크(2026-12-13). 링크로 들어오면 「불러온 정보 확인」 한 단계,
+// 「링크 없이 직접 적기」로 들어오면 지금까지처럼 「기본 정보 → 위치」 두 단계를 거친다.
+type StepKey =
+  | "link"
+  | "confirm"
+  | "basic"
+  | "location"
+  | "photo"
+  | "about"
+  | "offers"
+  | "hours"
+  | "extras"
+  | "pins";
+type Entry = "link" | "manual";
+
+const STEPS: Record<StepKey, StepDef> = {
+  link: {
+    title: "네이버 지도 링크",
+    hint: "네이버 지도 링크를 붙여 넣으면 매장 이름 · 주소 · 연락처 · 영업시간을 채워 드려요.",
+    fields: [],
+  },
+  confirm: {
+    title: "불러온 정보 확인",
+    hint: "네이버 지도에서 불러온 정보예요. 다른 곳이 있으면 고쳐 주세요.",
+    fields: ["name", "category", "main_address", "detail_address"],
+  },
+  basic: {
     title: "매장 기본 정보",
     hint: "매장 이름과 업종부터 적어 주세요. 러너가 목록에서 가장 먼저 보는 정보예요.",
     fields: ["name", "category"],
   },
-  {
+  location: {
     title: "매장 위치",
-    hint: "네이버 지도 링크를 붙여 넣으면 주소 · 핀에 연락처 · 영업시간까지 채워져요. 링크가 없으면 주소를 검색하거나 지도에서 핀을 옮겨 주세요.",
+    hint: "주소를 검색하거나 지도에서 핀을 옮겨 주세요.",
     fields: ["main_address", "detail_address"],
   },
-  {
+  photo: {
     title: "대표 사진",
     hint: "매장 목록과 지도에 보이는 사진 한 장이에요. 가게 외관이나 대표 메뉴가 잘 보이면 좋아요.",
     fields: [],
     validateExtra: (s) =>
       s.mainImage ? null : "대표 사진을 한 장 골라 주세요.",
   },
-  {
+  about: {
     title: "매장 소개",
     hint: "러너에게 어떤 곳인지 알려 주세요. 러닝 끝나고 들르기 좋은 이유를 적으면 좋아요.",
     fields: ["description", "owner_message"],
   },
-  {
+  offers: {
     title: "러너 혜택",
     hint: "할인을 넣을지 먼저 골라 주세요. 할인은 등록 뒤에도 언제든 더할 수 있어요.",
     // 할인 방식에 따라 검사가 달라서 checkOffersStep 이 따로 본다.
     fields: [],
   },
-  {
+  hours: {
     title: "영업 시간 · 연락처",
     hint: "연락처와 인스타그램 중 하나는 꼭 적어 주세요. 승인 안내를 여기로 드려요.",
     fields: ["business_hours", "contact", "instagram"],
   },
-  {
+  extras: {
     title: "링크 · 로고 · 추가 사진",
     hint: "모두 선택이에요. 비워 두고 넘어가도 돼요.",
     fields: ["naver_map_url", "event_post_url"],
   },
-  {
+  pins: {
     title: "번호 정하기 · 앱 소개",
     hint: "번호 두 개를 정해요. 수정용 PIN은 사장님만, 매장 확인 번호는 직원도 알아야 해요. 두 번호는 서로 달라야 해요.",
     fields: ["pin", "confirm_code", "league_listing"],
   },
-];
+};
 
-const TOTAL = STEPS.length;
+const PATHS: Record<Entry, StepKey[]> = {
+  link: ["link", "confirm", "photo", "about", "offers", "hours", "extras", "pins"],
+  manual: ["link", "basic", "location", "photo", "about", "offers", "hours", "extras", "pins"],
+};
 
 export function StoreRegisterForm() {
   const router = useRouter();
   const [step, setStep] = useState(0);
+  // 어느 길로 들어왔는지 — 단계 수와 순서가 다르다. 처음에는 링크 길로 센다.
+  const [entry, setEntry] = useState<Entry>("link");
+  // 마지막으로 링크에서 불러온 값. 다른 링크로 다시 불러오면 이 값으로 채웠던 칸을 바꾼다.
+  const [imported, setImported] = useState<NaverPlaceResult | null>(null);
+  // 「영업 시간 · 연락처」 단계 — 불러온 값이 있으면 확인만 하고, 누르면 고치는 칸을 연다.
+  const [editHours, setEditHours] = useState(false);
+  const path = PATHS[entry];
+  const key = path[step] ?? "link";
+  const TOTAL = path.length;
+  const goTo = (k: StepKey) => setStep(Math.max(0, path.indexOf(k)));
   const [mainImage, setMainImage] = useState<File | null>(null);
   const [mainImagePreview, setMainImagePreview] = useState<string | null>(null);
   const [photos, setPhotos] = useState<StorePhotoSlot[]>([]);
@@ -258,10 +298,71 @@ export function StoreRegisterForm() {
 
   const offerMode = (useWatch({ control, name: "offer_mode" }) ?? "discount") as OfferMode;
   // 마지막 단계 — 할인 없이 등록하면 매장 확인 번호가 없다(혜택 사용 확인 흐름이 없다). 앱 소개는 고를 수 있다.
-  const current =
-    step === 7 && offerMode === "welcome"
-      ? { ...STEPS[7], title: "수정용 PIN · 앱 소개", hint: "매장 정보를 고칠 때 쓰는 번호를 정하고, 리그 앱 소개를 골라 주세요." }
-      : STEPS[step];
+  const naverMapUrl = useWatch({ control, name: "naver_map_url" }) ?? "";
+  const contactNow = useWatch({ control, name: "contact" }) ?? "";
+  const instagramNow = useWatch({ control, name: "instagram" }) ?? "";
+  // 링크로 불러온 영업시간 · 연락처가 있으면 그 단계에서 확인만 한다(연락처나 인스타그램이 있어야 넘어갈 수 있다).
+  const hoursReview =
+    key === "hours" &&
+    entry === "link" &&
+    !!imported &&
+    !editHours &&
+    !!(contactNow.trim() || instagramNow.trim());
+  const current: StepDef =
+    key === "pins" && offerMode === "welcome"
+      ? { ...STEPS.pins, title: "수정용 PIN · 앱 소개", hint: "매장 정보를 고칠 때 쓰는 번호를 정하고, 리그 앱 소개를 골라 주세요." }
+      : hoursReview
+        ? { ...STEPS.hours, hint: "네이버 지도에서 불러온 영업시간 · 연락처예요. 맞는지 확인해 주세요. 승인 안내는 연락처나 인스타그램으로 드려요." }
+        : STEPS[key];
+
+  /**
+   * 링크에서 불러온 값으로 칸을 채운다. 처음엔 빈 칸을 채우고, 다른 링크로 다시 불러오면
+   * 앞 링크로 채웠던 칸(사장님이 고치지 않은 칸)과 이름 · 주소 · 핀 · 네이버 지도 링크를 바꾼다.
+   */
+  function applyImport(place: NaverPlaceResult) {
+    const prev = imported;
+    const opts = { shouldValidate: true, shouldDirty: true } as const;
+    const replace = (field: "name" | "contact" | "instagram", next: string | null, before: string | null) => {
+      const cur = getValues(field)?.trim() ?? "";
+      if (next) {
+        if (!cur || !prev || cur === (before ?? "")) setValue(field, next, opts);
+      } else if (prev && cur && cur === (before ?? "")) {
+        setValue(field, "", opts);
+      }
+    };
+    // 이름은 네이버 표기로 바꾼다 — 확인 단계에서 고칠 수 있다.
+    if (place.name) setValue("name", place.name, opts);
+    else replace("name", null, prev?.name ?? null);
+    replace("contact", place.phone, prev?.phone ?? null);
+    replace("instagram", place.instagram ? `@${place.instagram}` : null, prev?.instagram ? `@${prev.instagram}` : null);
+    // 업종은 확실할 때만 골라 두고, 모르면 비워서 사장님이 고르게 한다.
+    setValue("category", (place.category ?? "") as FormValues["category"], { shouldDirty: true });
+    if (place.hours) setHours(place.hours);
+    else if (prev?.hours && composeBusinessHours(hours) === composeBusinessHours(prev.hours)) setHours(emptyHoursDraft());
+    // 네이버 지도 링크는 언제나 이번 장소 것으로(장소 ID 를 못 찾았으면 비운다).
+    setValue("naver_map_url", place.url ?? "", { shouldDirty: true });
+    setCoords({ lat: place.lat, lng: place.lng });
+    setValue("main_address", place.address, opts);
+    if (prev) setValue("detail_address", "", { shouldDirty: true });
+    clearErrors(["name", "category", "main_address"]);
+    setImported(place);
+    setEditHours(false);
+    setEntry("link");
+    setStep(PATHS.link.indexOf("confirm"));
+  }
+
+  function commitLocation(loc: { lat: number; lng: number; main_address: string; detail_address?: string }) {
+    setCoords({ lat: loc.lat, lng: loc.lng });
+    setValue("main_address", loc.main_address, { shouldValidate: true, shouldDirty: true });
+    if (loc.detail_address !== undefined)
+      setValue("detail_address", loc.detail_address, { shouldDirty: true });
+  }
+
+  function startManual() {
+    setEntry("manual");
+    setExtraErr(null);
+    setStep(PATHS.manual.indexOf("basic"));
+  }
 
   /** 혜택 단계 — 할인이면 혜택 1~3개(항목 검사), 할인 없음이면 편의 1개 이상. */
   function checkOffersStep(): boolean {
@@ -282,10 +383,10 @@ export function StoreRegisterForm() {
 
   async function onNext() {
     setExtraErr(null);
-    if (step === 4 && !checkOffersStep()) return;
+    if (key === "offers" && !checkOffersStep()) return;
     // 연락처 · 인스타그램 둘 중 하나 — 객체 단위 refine 은 다른 단계 칸이 비어 있으면 돌지 않아서,
     // 여기서 직접 확인한다(안 하면 마지막 단계에서 신청 버튼이 아무 말 없이 멈춘다).
-    if (step === 5) {
+    if (key === "hours") {
       clearErrors("contact");
       if (!getValues("contact")?.trim() && !getValues("instagram")?.trim()) {
         setError("contact", { type: "custom", message: "연락처 또는 인스타그램 중 하나는 꼭 적어 주세요" });
@@ -334,7 +435,7 @@ export function StoreRegisterForm() {
     setTopErr(null);
     if (!mainImage) {
       setTopErr("대표 사진은 필수입니다.");
-      setStep(2);
+      goTo("photo");
       return;
     }
     setSubmitting(true);
@@ -352,7 +453,7 @@ export function StoreRegisterForm() {
       }
       if (!lat || !lng) {
         setTopErr("매장 위치를 지도에서 지정해 주세요.");
-        setStep(1);
+        goTo(entry === "link" ? "confirm" : "location");
         setSubmitting(false);
         return;
       }
@@ -402,7 +503,7 @@ export function StoreRegisterForm() {
   }
 
   const isLast = step === TOTAL - 1;
-  const progressPct = useMemo(() => ((step + 1) / TOTAL) * 100, [step]);
+  const progressPct = useMemo(() => ((step + 1) / TOTAL) * 100, [step, TOTAL]);
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
@@ -428,7 +529,64 @@ export function StoreRegisterForm() {
           <p className="text-[13px] leading-relaxed text-cart-ink-60">{current.hint}</p>
         )}
 
-        {step === 0 && (
+        {key === "link" && (
+          <LinkEntryStep
+            imported={entry === "link" ? imported : null}
+            onImported={applyImport}
+            onManual={startManual}
+          />
+        )}
+
+        {key === "confirm" && (
+          <div className="space-y-4">
+            <ValidatedField
+              name="name"
+              label="매장 이름"
+              control={control}
+              errors={errors}
+              required
+              hint={imported?.name ? undefined : "네이버 지도에서 이름을 못 불러왔어요. 매장 이름을 적어 주세요."}
+            >
+              <input
+                type="text"
+                {...register("name")}
+                placeholder="예: 바틀링커피"
+                className={inputCls}
+              />
+            </ValidatedField>
+            <ValidatedField
+              name="category"
+              label="업종"
+              control={control}
+              errors={errors}
+              required
+              hint={
+                imported?.categoryName
+                  ? imported.category
+                    ? `네이버 업종: ${imported.categoryName} — ${CATEGORY_WITH_RO[imported.category]} 골라 뒀어요. 다르면 바꿔 주세요.`
+                    : `네이버 업종: ${imported.categoryName} — 가장 가까운 업종을 골라 주세요.`
+                  : "업종을 골라 주세요."
+              }
+            >
+              <CategorySelect register={register} />
+            </ValidatedField>
+            <AddressStep
+              control={control}
+              register={register}
+              errors={errors}
+              initialCoords={coords}
+              lookup="none"
+              onCommit={commitLocation}
+            />
+            <ImportedExtras
+              place={imported}
+              hoursStep={path.indexOf("hours") + 1}
+              onRelink={() => setStep(0)}
+            />
+          </div>
+        )}
+
+        {key === "basic" && (
           <div className="space-y-4">
             <ValidatedField
               name="name"
@@ -447,66 +605,28 @@ export function StoreRegisterForm() {
             </ValidatedField>
             <ValidatedField
               name="category"
-              label="분류"
+              label="업종"
               control={control}
               errors={errors}
               required
             >
-              <select {...register("category")} className={inputCls}>
-                {STORE_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {STORE_CATEGORY_LABELS[c]}
-                  </option>
-                ))}
-              </select>
+              <CategorySelect register={register} />
             </ValidatedField>
           </div>
         )}
 
-        {step === 1 && (
+        {key === "location" && (
           <AddressStep
             control={control}
             register={register}
             errors={errors}
             initialCoords={coords}
-            onImported={(place) => {
-              const filled: string[] = [];
-              // 이름은 사장님이 쓴 값을 지킨다(네이버 표기와 다를 수 있다). 링크 칸만 비었을 때 채운다.
-              if (!getValues("name")?.trim() && place.name)
-                setValue("name", place.name, { shouldValidate: true, shouldDirty: true });
-              if (!getValues("naver_map_url") && place.url)
-                setValue("naver_map_url", place.url, { shouldValidate: true, shouldDirty: true });
-              // 연락처 · 인스타그램 · 영업시간도 비어 있을 때만 채운다(6단계에서 고칠 수 있다).
-              if (!getValues("contact")?.trim() && place.phone) {
-                setValue("contact", place.phone, { shouldValidate: true, shouldDirty: true });
-                filled.push("연락처");
-              }
-              if (!getValues("instagram")?.trim() && place.instagram) {
-                setValue("instagram", `@${place.instagram}`, { shouldValidate: true, shouldDirty: true });
-                filled.push("인스타그램");
-              }
-              if (place.hours && !composeBusinessHours(hours)) {
-                setHours(place.hours);
-                filled.push("영업시간");
-              }
-              return filled;
-            }}
-            onCommit={(loc) => {
-              setCoords({ lat: loc.lat, lng: loc.lng });
-              setValue("main_address", loc.main_address, {
-                shouldValidate: true,
-                shouldDirty: true,
-              });
-              if (loc.detail_address !== undefined) {
-                setValue("detail_address", loc.detail_address, {
-                  shouldDirty: true,
-                });
-              }
-            }}
+            lookup="search"
+            onCommit={commitLocation}
           />
         )}
 
-        {step === 2 && (
+        {key === "photo" && (
           <div className="space-y-3">
             <div className="space-y-1.5">
               <div className="flex items-baseline justify-between">
@@ -546,7 +666,7 @@ export function StoreRegisterForm() {
           </div>
         )}
 
-        {step === 3 && (
+        {key === "about" && (
           <div className="space-y-4">
             <ValidatedField
               name="description"
@@ -579,7 +699,7 @@ export function StoreRegisterForm() {
           </div>
         )}
 
-        {step === 4 && (
+        {key === "offers" && (
           <div className="space-y-5">
             <Controller
               name="offer_mode"
@@ -634,7 +754,16 @@ export function StoreRegisterForm() {
           </div>
         )}
 
-        {step === 5 && (
+        {key === "hours" && hoursReview && (
+          <HoursReview
+            hoursText={composeBusinessHours(hours)}
+            contact={contactNow}
+            instagram={instagramNow}
+            onEdit={() => setEditHours(true)}
+          />
+        )}
+
+        {key === "hours" && !hoursReview && (
           <div className="space-y-4">
             <BusinessHoursEditor value={hours} onChange={setHours} />
             <ValidatedField
@@ -667,8 +796,16 @@ export function StoreRegisterForm() {
           </div>
         )}
 
-        {step === 6 && (
+        {key === "extras" && (
           <div className="space-y-4">
+            {/* 링크로 들어와 네이버 지도 링크가 채워졌으면 다시 묻지 않고 보여만 준다. */}
+            {entry === "link" && naverMapUrl ? (
+              <div className="space-y-1">
+                <p className="text-[13px] font-semibold text-cart-ink">네이버 지도 링크</p>
+                <p className="break-all font-mono text-[12px] text-cart-ink-60">{naverMapUrl}</p>
+                <p className="text-[12px] text-cart-ink-40">처음에 불러온 링크예요. 매장 상세에 「네이버 지도」 버튼으로 보여요.</p>
+              </div>
+            ) : (
             <ValidatedField
               name="naver_map_url"
               label="네이버 지도 URL (선택)"
@@ -682,6 +819,7 @@ export function StoreRegisterForm() {
                 className={inputCls}
               />
             </ValidatedField>
+            )}
             <ValidatedField
               name="event_post_url"
               label="이벤트 글 URL (선택)"
@@ -778,7 +916,7 @@ export function StoreRegisterForm() {
           </div>
         )}
 
-        {step === 7 && (
+        {key === "pins" && (
           <div className="space-y-5">
             <ValidatedField
               name="pin"
@@ -862,7 +1000,8 @@ export function StoreRegisterForm() {
         </p>
       )}
 
-      {/* nav */}
+      {/* nav — 첫 화면(링크)은 화면 안 버튼으로 넘어간다. 불러온 값이 있으면 「다음」으로 이어 갈 수 있다. */}
+      {(key !== "link" || (entry === "link" && imported)) && (
       <div className="flex items-center gap-2 pt-2">
         <button
           type="button"
@@ -896,6 +1035,7 @@ export function StoreRegisterForm() {
           </button>
         )}
       </div>
+      )}
     </form>
   );
 }
@@ -917,8 +1057,8 @@ interface AddressStepProps {
   register: ReturnType<typeof useForm<FormValues>>["register"];
   errors: FieldErrors<FormValues>;
   initialCoords: { lat: number; lng: number } | null;
-  /** 함께 채운 칸 이름들(연락처 · 인스타그램 · 영업시간)을 돌려준다. */
-  onImported: (place: NaverPlaceResult) => string[];
+  /** "search": 주소 검색 칸을 위에 둔다(직접 적기). "none": 지도와 주소 칸만(링크로 불러온 뒤 확인). */
+  lookup: "search" | "none";
   onCommit: (loc: {
     lat: number;
     lng: number;
@@ -932,7 +1072,7 @@ function AddressStep({
   register,
   errors,
   initialCoords,
-  onImported,
+  lookup,
   onCommit,
 }: AddressStepProps) {
   const [pin, setPin] = useState<{
@@ -947,19 +1087,17 @@ function AddressStep({
 
   return (
     <div className="space-y-4">
-      <StorePlaceLookup
-        autoFocus
-        onPlace={(p) => {
-          setPin({ lat: p.lat, lng: p.lng, address: p.address });
-          onCommit({ lat: p.lat, lng: p.lng, main_address: p.address });
-          const filled = onImported(p);
-          return filled.length ? `${filled.join(" · ")}도 6단계에 채워 뒀어요.` : undefined;
-        }}
-        onAddress={({ lat, lng, address }) => {
-          setPin({ lat, lng, address });
-          onCommit({ lat, lng, main_address: address });
-        }}
-      />
+      {lookup === "search" && (
+        <StorePlaceLookup
+          autoFocus
+          showLink={false}
+          onPlace={() => undefined}
+          onAddress={({ lat, lng, address }) => {
+            setPin({ lat, lng, address });
+            onCommit({ lat, lng, main_address: address });
+          }}
+        />
+      )}
 
       <CrewLocationPickerMap
         value={pin}
@@ -986,7 +1124,7 @@ function AddressStep({
 
       <ValidatedField
         name="main_address"
-        label="주소 (자동 입력 · 수정 가능)"
+        label={lookup === "none" ? "주소" : "주소 (자동 입력 · 수정 가능)"}
         control={control}
         errors={errors}
         required
@@ -1011,6 +1149,211 @@ function AddressStep({
           className={inputCls}
         />
       </ValidatedField>
+    </div>
+  );
+}
+
+// ----- 첫 화면 · 불러온 정보 도우미 (2026-12-13) -----
+
+// 「카페로 · 식당으로」 — 받침에 따라 조사가 달라 붙여 둔다.
+const CATEGORY_WITH_RO: Record<StoreCategory, string> = {
+  cafe: "카페로",
+  restaurant: "식당으로",
+  pub: "주점으로",
+  other: "기타로",
+};
+
+const MANUAL_HINT = " 아래 「링크 없이 직접 적기」로 이어 갈 수 있어요.";
+
+/** 첫 화면 — 네이버 지도 링크 하나. 불러오면 확인 단계로, 못 읽으면 직접 적기로 이어 간다. */
+function LinkEntryStep({
+  imported,
+  onImported,
+  onManual,
+}: {
+  /** 앞서 링크로 불러온 값(되돌아왔을 때 보여 준다) */
+  imported: NaverPlaceResult | null;
+  onImported: (place: NaverPlaceResult) => void;
+  onManual: () => void;
+}) {
+  const [link, setLink] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function onImport() {
+    if (!link.trim() || loading) return;
+    setErr(null);
+    setLoading(true);
+    try {
+      const res = await lookupNaverPlaceAction(link);
+      if (!res.ok) {
+        setErr(res.error + MANUAL_HINT);
+        return;
+      }
+      onImported(res.place);
+    } catch {
+      setErr("네트워크 오류로 불러오지 못했어요. 다시 시도해 주세요." + MANUAL_HINT);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="space-y-2">
+        <label
+          htmlFor="naver-place-link"
+          className="flex items-center gap-1.5 text-[13px] font-semibold text-cart-ink"
+        >
+          <MapPin className="h-3.5 w-3.5 text-[hsl(var(--lime))]" />
+          네이버 지도 링크
+        </label>
+        <input
+          id="naver-place-link"
+          type="text"
+          inputMode="url"
+          value={link}
+          onChange={(e) => {
+            setLink(e.target.value);
+            if (err) setErr(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              onImport();
+            }
+          }}
+          placeholder="https://naver.me/… 링크나 공유 글 전체"
+          autoFocus
+          className={inputCls}
+        />
+        <p className="text-[12px] leading-relaxed text-cart-ink-40">
+          네이버 지도 앱에서 매장을 찾아 「공유」 → 「링크 복사」한 걸 붙여 넣어 주세요. naver.me 짧은 링크도,
+          map.naver.com 주소도 돼요.
+        </p>
+        <button
+          type="button"
+          onClick={onImport}
+          disabled={loading || !link.trim()}
+          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-[hsl(var(--lime))] py-2.5 text-[13px] font-semibold text-[hsl(var(--lime-foreground))] disabled:opacity-40"
+        >
+          {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          {loading ? "불러오는 중…" : "매장 정보 불러오기"}
+        </button>
+        {err && (
+          <p role="alert" className="text-[12px] leading-relaxed text-red-500">
+            {err}
+          </p>
+        )}
+        {!err && imported && (
+          <p role="status" className="flex items-start gap-1 text-[12px] text-[hsl(var(--lime))]">
+            <Check className="mt-[2px] h-3 w-3 shrink-0" strokeWidth={2.5} />
+            {`불러온 매장: ${imported.name ? `${imported.name} · ` : ""}${imported.address}. 「다음」으로 이어 가거나 다른 링크를 붙여 넣어 주세요.`}
+          </p>
+        )}
+      </div>
+
+      <div className="flex items-center gap-3 text-[11px] text-cart-ink-40" aria-hidden="true">
+        <span className="h-px flex-1 bg-cart-rule" />
+        또는
+        <span className="h-px flex-1 bg-cart-rule" />
+      </div>
+
+      <div className="space-y-1.5">
+        <button
+          type="button"
+          onClick={onManual}
+          className="w-full rounded-md border border-cart-rule py-2.5 text-[13px] font-semibold text-cart-ink"
+        >
+          링크 없이 직접 적기
+        </button>
+        <p className="text-center text-[12px] text-cart-ink-40">
+          매장 이름 · 업종을 적고, 주소를 검색하거나 지도에 핀을 찍어요.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function CategorySelect({ register }: { register: ReturnType<typeof useForm<FormValues>>["register"] }) {
+  return (
+    <select {...register("category")} className={inputCls}>
+      <option value="" disabled>
+        업종을 골라 주세요
+      </option>
+      {STORE_CATEGORIES.map((c) => (
+        <option key={c} value={c}>
+          {STORE_CATEGORY_LABELS[c]}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** 확인 단계 아래 — 함께 불러온 칸과 다시 불러오기. */
+function ImportedExtras({
+  place,
+  hoursStep,
+  onRelink,
+}: {
+  place: NaverPlaceResult | null;
+  hoursStep: number;
+  onRelink: () => void;
+}) {
+  if (!place) return null;
+  const got = [place.phone && "연락처", place.instagram && "인스타그램", place.hours && "영업시간"].filter(
+    (v): v is string => !!v
+  );
+  return (
+    <div className="space-y-1.5 rounded-md border border-cart-rule p-3 text-[12px] leading-relaxed text-cart-ink-60">
+      <p>
+        {got.length > 0
+          ? `${got.join(" · ")}도 불러왔어요. ${hoursStep}단계에서 확인해요.`
+          : `네이버 지도에 연락처 · 영업시간이 없어서 ${hoursStep}단계에서 적어요.`}
+      </p>
+      <button type="button" onClick={onRelink} className="text-cart-ink underline underline-offset-2">
+        다른 링크로 다시 불러오기
+      </button>
+    </div>
+  );
+}
+
+/** 「영업 시간 · 연락처」 — 링크로 불러온 값이 있으면 확인만 한다. */
+function HoursReview({
+  hoursText,
+  contact,
+  instagram,
+  onEdit,
+}: {
+  hoursText: string;
+  contact: string;
+  instagram: string;
+  onEdit: () => void;
+}) {
+  const rows: Array<[string, string]> = [
+    ["영업시간", hoursText],
+    ["연락처", contact.trim()],
+    ["인스타그램", instagram.trim()],
+  ];
+  return (
+    <div className="space-y-3">
+      <dl className="divide-y divide-cart-rule rounded-md border border-cart-rule">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex gap-3 px-3 py-2.5">
+            <dt className="w-[72px] shrink-0 text-[12px] text-cart-ink-40">{k}</dt>
+            <dd className={v ? "min-w-0 whitespace-pre-wrap break-words text-[13px] text-cart-ink" : "text-[13px] text-cart-ink-40"}>
+              {v || "비어 있어요"}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <button
+        type="button"
+        onClick={onEdit}
+        className="w-full rounded-md border border-cart-rule py-2 text-[13px] text-cart-ink"
+      >
+        영업시간 · 연락처 고치기
+      </button>
     </div>
   );
 }

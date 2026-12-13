@@ -14,12 +14,15 @@ export function StorePlaceLookup({
   onPlace,
   onAddress,
   autoFocus,
+  showLink = true,
 }: {
   /** 링크로 장소를 불러왔을 때. 함께 채운 칸 안내 한 줄을 돌려주면 성공 문구 끝에 붙인다. */
   onPlace: (place: NaverPlaceResult) => string | undefined;
   /** 주소 검색으로 위치를 찾았을 때 */
   onAddress: (r: { lat: number; lng: number; address: string }) => void;
   autoFocus?: boolean;
+  /** false 면 주소 검색만 — 등록 화면에서 「링크 없이 직접 적기」를 고른 경우 */
+  showLink?: boolean;
 }) {
   const [link, setLink] = useState("");
   const [importing, setImporting] = useState(false);
@@ -35,7 +38,8 @@ export function StorePlaceLookup({
     try {
       const res = await lookupNaverPlaceAction(link);
       if (!res.ok) {
-        setImportMsg({ ok: false, text: res.error });
+        const next = res.reason === "not_found" ? " 아래에서 주소를 검색하거나 지도에서 핀을 찍어 주세요." : "";
+        setImportMsg({ ok: false, text: res.error + next });
         return;
       }
       const p = res.place;
@@ -80,6 +84,7 @@ export function StorePlaceLookup({
 
   return (
     <>
+      {showLink && (
       <div className="space-y-1.5 rounded-md border border-cart-rule p-3">
         <label
           htmlFor="naver-place-link"
@@ -134,10 +139,11 @@ export function StorePlaceLookup({
           </p>
         )}
       </div>
+      )}
 
       <div className="space-y-1.5">
         <label htmlFor="store-address-search" className="text-[13px] font-semibold text-cart-ink">
-          링크가 없으면 주소로 검색
+          {showLink ? "링크가 없으면 주소로 검색" : "주소로 검색"}
         </label>
         <div className="flex gap-2">
           <input
