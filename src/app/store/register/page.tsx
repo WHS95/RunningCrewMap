@@ -25,7 +25,7 @@ export default function StoreRegisterPage() {
       <h1 className="mb-2 text-2xl font-semibold">매장 등록</h1>
       <p className="mb-4 text-sm text-cart-ink-60">
         러너를 반기는 매장으로 등록해요. 입점은 무료예요. 신청하면 런하우스가 확인한 뒤
-        공개돼요. 8단계, 5분 정도 걸려요.
+        공개돼요. 네이버 지도 링크가 있으면 매장 정보를 채워 드려서 더 빨라요.
       </p>
       <Link
         href="/store/intro"
