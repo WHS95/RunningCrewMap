@@ -6,5 +6,11 @@ export default function EventsPage() {
   const allEvents = marathonService.getMarathonEvents();
   const initialMonth = new Date().getMonth() + 1; // 1-12
 
-  return <EventsClient allEvents={allEvents} initialMonth={initialMonth} />;
+  return (
+    <EventsClient
+      allEvents={allEvents}
+      initialMonth={initialMonth}
+      seasonYear={marathonService.getSeasonYear()}
+    />
+  );
 }

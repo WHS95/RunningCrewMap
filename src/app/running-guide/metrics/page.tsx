@@ -23,7 +23,8 @@ const runnerMetrics = [
   },
   {
     name: "심박수",
-    goodValue: "최대 심박수의 60-80% (Zone 2)",
+    // 심박수 존 계산기(src/lib/utils/calculator.ts)·러닝 용어(Zone 2)와 같은 기준 60~70%
+    goodValue: "최대 심박수의 60-70% (Zone 2)",
     description:
       '지구력 훈련에 적합한 강도. 일반적인 최대 심박수는 "220 - 나이"로 계산할 수 있습니다.',
     icon: "💓",

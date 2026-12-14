@@ -10,7 +10,7 @@ import {
   Info,
 } from "lucide-react";
 import { CSS_VARIABLES, LAYOUT } from "@/lib/constants";
-import type { MarathonEvent } from "@/lib/types/marathon";
+import { parseMarathonMonthDay, type MarathonEvent } from "@/lib/types/marathon";
 import {
   Dialog,
   DialogContent,
@@ -47,12 +47,17 @@ type Month = (typeof MONTHS)[number];
 interface EventsClientProps {
   allEvents: MarathonEvent[];
   initialMonth: number; // 1-12 for current month
+  /** 대회 데이터의 시즌 연도(date 에 연도가 없음). 올해와 다르면 지난 시즌 안내를 띄운다. */
+  seasonYear: number;
 }
 
 export default function EventsClient({
   allEvents,
   initialMonth,
+  seasonYear,
 }: EventsClientProps) {
+  const currentYear = new Date().getFullYear();
+  const isPastSeason = seasonYear < currentYear;
   const defaultMonth = MONTHS[initialMonth] as Month;
 
   const [selectedMonth, setSelectedMonth] = useState<Month>(defaultMonth);
@@ -129,9 +134,14 @@ export default function EventsClient({
       }}
     >
       <CartographicHeader
-        kicker={`2026 SEASON · ${allEvents.length} EVENTS`}
+        kicker={`${seasonYear} SEASON · ${allEvents.length} EVENTS`}
         title="대회 일정"
       />
+      {isPastSeason && (
+        <p className='px-[22px] pb-3 text-[13px] leading-relaxed text-cart-ink-60'>
+          {seasonYear}년 대회 일정이에요. 모두 끝난 대회이고, {currentYear}년 일정은 준비 중이에요.
+        </p>
+      )}
 
       {/* Month filter chips */}
       <div
@@ -178,19 +188,20 @@ export default function EventsClient({
                     {month.padStart(2, "0")}
                   </span>
                   <KickerLabel tone="muted" className='tracking-[0.2em]'>
-                    {monthEn} · 2026
+                    {monthEn} · {seasonYear}
                   </KickerLabel>
                   <div className='flex-1 h-px bg-cart-rule mb-2' />
                 </div>
                 {events.map((event, idx) => {
-                  // Estimate D-day
-                  const dateStr = event.date.split(" ")[0];
-                  const [m, d] = dateStr.split("/").map((n) => parseInt(n));
-                  const now = new Date();
-                  const target = new Date(now.getFullYear(), m - 1, d);
-                  if (target < now) target.setFullYear(target.getFullYear() + 1);
-                  const diffDays = Math.max(0, Math.ceil((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
-                  const hot = diffDays <= 14 && diffDays > 0;
+                  // D-day — 데이터의 시즌 연도로 계산한다. 지난 날짜를 다음 해로 넘기지 않는다
+                  // (넘기면 끝난 대회가 "D-154"처럼 앞으로 열릴 대회로 보임).
+                  const { month: m, day: d } = parseMarathonMonthDay(event.date);
+                  const today = new Date();
+                  today.setHours(0, 0, 0, 0);
+                  const target = new Date(seasonYear, m - 1, d);
+                  const diffDays = Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+                  const ended = diffDays < 0;
+                  const hot = !ended && diffDays <= 14;
                   return (
                     <div
                       key={`${event.eventName}-${event.date}`}
@@ -219,7 +230,7 @@ export default function EventsClient({
                         </div>
                       </div>
                       <TagPill variant={hot ? "solid" : "ghost"}>
-                        D-{diffDays}
+                        {ended ? "종료" : diffDays === 0 ? "D-DAY" : `D-${diffDays}`}
                       </TagPill>
                     </div>
                   );

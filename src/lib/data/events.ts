@@ -102,6 +102,12 @@ const legacyRunningEvents: RunningEvent[] = [
   },
 ];
 
+/**
+ * 아래 runningEvents 의 연도. date 가 "5/17 (토)"처럼 연도 없이 적혀 있어 화면은 이 값으로 연도를 붙인다.
+ * 68개 대회의 요일이 모두 2025년 달력과 맞는다(2026-12-14 확인). 새 시즌 데이터로 바꾸면 이 값도 바꾼다.
+ */
+export const RUNNING_EVENTS_YEAR = 2025;
+
 // 새로운 마라톤 데이터
 // 명시적으로 타입을 MarathonEvent[]로 선언
 export const runningEvents: MarathonEvent[] = [
