@@ -1,6 +1,6 @@
 import { MarathonEvent, convertToRunningEvent } from "../types/marathon";
 import type { RunningEvent } from "../types/event";
-import { runningEvents } from "../data/events";
+import { runningEvents, RUNNING_EVENTS_YEAR } from "../data/events";
 
 class MarathonService {
   private marathonEvents: MarathonEvent[] = [];
@@ -11,7 +11,20 @@ class MarathonService {
     this.marathonEvents = runningEvents;
     
     // 필요한 경우 RunningEvent 타입으로 변환
-    this.runningEventsConverted = this.marathonEvents.map(convertToRunningEvent);
+    this.runningEventsConverted = this.marathonEvents.map((e) =>
+      convertToRunningEvent(e, RUNNING_EVENTS_YEAR)
+    );
+  }
+
+  // 대회 데이터의 시즌 연도(date 에 연도가 없음)
+  getSeasonYear(): number {
+    return RUNNING_EVENTS_YEAR;
+  }
+
+  // 특정 연·월의 대회 수 — 홈 "이번달 N개" 용. 시즌 연도가 다르면 0.
+  countEventsIn(year: number, month: number): number {
+    if (year !== RUNNING_EVENTS_YEAR) return 0;
+    return this.getMarathonEventsByMonth(month).length;
   }
 
   // 전체 마라톤 데이터 가져오기

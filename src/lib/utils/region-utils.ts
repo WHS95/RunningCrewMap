@@ -83,6 +83,17 @@ export const DISPLAY_NAMES: Record<string, string> = {
   기타: "기타 지역",
 };
 
+// 지역 코드 → 묶음 이름(DISPLAY_NAMES 의 키)
+const REGION_CODE_TO_NAME: Record<string, string> = {
+  seoul: "서울",
+  gyeonggi: "경기",
+  gangwon: "강원",
+  gyeongsang: "경상",
+  jeolla: "전라",
+  chungcheong: "충청",
+  jeju: "제주",
+};
+
 // 지역별 키워드 매핑 (필터링용)
 export const REGION_KEYWORDS: Record<string, string[]> = {
   seoul: ["서울특별시", "서울시", "서울"],
@@ -160,9 +171,9 @@ export function groupCrewsByRegion(crews: Crew[]) {
   const grouped: Record<string, Crew[]> = {};
 
   crews.forEach((crew) => {
-    const address =
-      crew.location.address || crew.location.main_address || "기타";
-    const region = determineRegion(address);
+    // 칩 필터(filterCrewsByRegion)와 같은 분류기 — 칩과 목록 머리글이 다른 지역을 말하지 않게.
+    const code = regionCodeForCrew(crew);
+    const region = (code && REGION_CODE_TO_NAME[code]) || "기타";
 
     if (!grouped[region]) {
       grouped[region] = [];
@@ -198,30 +209,58 @@ export function filterCrewsByRegion(
     return crews;
   }
 
-  return crews.filter((crew) => {
-    const address = crew.location.address || crew.location.main_address || "";
+  // 지역 화면(/regions)·크루 단독 페이지와 같은 분류기를 쓴다 — 두 화면의 지역별 숫자가 달라지지 않게.
+  return crews.filter((crew) => regionCodeForCrew(crew) === selectedRegion);
+}
 
-    // 주소의 첫 부분을 확인 (시/도 단위)
-    const addressParts = address.split(" ");
-    const firstPart = addressParts[0] || "";
+/**
+ * 첫 어절이 이 키워드로 "시작"만 해서는 시·도로 보지 않는 짧은 키워드.
+ * "제주종합경기장"·"경기전"(전주)·"창원보조경기장"처럼 장소 이름이 경기도로 잡히던 문제 때문에
+ * "경기"는 첫 어절이 정확히 "경기"일 때만 인정한다("경기도"는 별도 키워드).
+ */
+const EXACT_ONLY_KEYWORDS = new Set(["경기"]);
 
-    // 광주시/광주광역시 특별 처리
-    if (firstPart === "광주시" || firstPart === "광주") {
-      // 주소에 "경기" 또는 "경기도"가 포함되어 있으면 경기도 광주시로 간주
-      if (address.includes("경기도") || address.includes("경기")) {
-        return selectedRegion === "gyeonggi";
-      }
-      // 그 외에는 광주광역시로 간주
-      return selectedRegion === "jeolla";
+/**
+ * 주소 한 줄의 첫 어절(시·도)로 지역 코드를 찾는다. 매칭 실패 시 null.
+ * 첫 어절이 키워드와 같거나 키워드로 시작하면(예: "부산진구" → 부산) 그 지역이다.
+ */
+export function regionCodeForAddress(address: string): string | null {
+  const tokens = address.trim().split(/\s+/);
+  const firstPart = tokens[0] || "";
+  if (!firstPart) return null;
+
+  // 광주 동음이의 — "경기 광주시"는 경기, "광주(광역시)"는 전라.
+  // "월드컵경기장"처럼 낱말 안의 "경기"는 보지 않고, 어절 자체가 "경기"·"경기도"일 때만 경기로 본다.
+  if (firstPart === "광주시" || firstPart === "광주") {
+    return tokens.some((t) => t === "경기" || t === "경기도") ? "gyeonggi" : "jeolla";
+  }
+
+  for (const [code, keywords] of Object.entries(REGION_KEYWORDS)) {
+    if (
+      keywords.some(
+        (kw) =>
+          firstPart === kw ||
+          (!EXACT_ONLY_KEYWORDS.has(kw) && firstPart.startsWith(kw))
+      )
+    ) {
+      return code;
     }
+  }
+  return null;
+}
 
-    // 선택된 지역의 키워드에 주소의 첫 부분이 포함되는지 확인
-    return (
-      REGION_KEYWORDS[selectedRegion]?.some((keyword) =>
-        firstPart.includes(keyword)
-      ) || false
-    );
-  });
+/**
+ * 크루 1개의 지역 코드. main_address 우선, 안 되면 상세주소로 한 번 더 찾는다. 매칭 실패 시 null.
+ *
+ * main_address 우선인 이유: 상세주소가 다른 시/도로 시작하는 데이터가 있어 상세주소 우선이면 잘못 분류된다.
+ * 다만 main_address 가 "남산"·"산본역"처럼 장소 이름만 적힌 크루가 절반을 넘어서(2026-11-24 기준 318곳 중 181곳)
+ * 이런 크루는 상세주소("경기 군포시 …")로 찾는다. 서버 지역 화면(src/lib/server/regions.ts)도 이 함수를 쓴다.
+ */
+export function regionCodeForCrew(crew: Crew): string | null {
+  return (
+    regionCodeForAddress(crew.location.main_address ?? "") ??
+    regionCodeForAddress(crew.location.address ?? "")
+  );
 }
 
 /**

@@ -23,8 +23,8 @@ export default async function LandingPage() {
     getCrewCount().catch(() => 0),
     Promise.resolve(
       (() => {
-        const currentMonth = new Date().getMonth() + 1;
-        return marathonService.getMarathonEventsByMonth(currentMonth).length;
+        const now = new Date();
+        return marathonService.countEventsIn(now.getFullYear(), now.getMonth() + 1);
       })(),
     ),
     listActiveBanners().catch(() => []),

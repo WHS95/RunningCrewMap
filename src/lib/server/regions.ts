@@ -2,7 +2,7 @@
 import "server-only";
 import { cache } from "react";
 import { getCrews } from "./crews";
-import { REGION_KEYWORDS } from "@/lib/utils/region-utils";
+import { regionCodeForCrew as regionCodeForCrewUtil } from "@/lib/utils/region-utils";
 import type { Crew } from "@/lib/types/crew";
 
 export type RegionCode =
@@ -55,39 +55,13 @@ export function getRegionDef(code: string): RegionDef | undefined {
   return REGION_DEFS.find((d) => d.code === code);
 }
 
-/** 주소 한 줄의 첫 어절(시·도)로 지역 코드를 찾는다. 매칭 실패 시 null. */
-function regionCodeForAddress(address: string): RegionCode | null {
-  const firstPart = address.trim().split(" ")[0] || "";
-  if (!firstPart) return null;
-
-  // 광주 동음이의 — "광주시"는 경기, "광주광역시"는 전라
-  if (firstPart === "광주시" || firstPart === "광주") {
-    if (address.includes("경기")) return "gyeonggi";
-    return "jeolla";
-  }
-
-  for (const code of getAllRegionCodes()) {
-    const keywords = REGION_KEYWORDS[code] ?? [];
-    if (keywords.some((kw) => firstPart.includes(kw))) {
-      return code;
-    }
-  }
-  return null;
-}
-
-/** main_address 우선, 안 되면 상세주소로 크루 1개의 지역 코드를 결정. 매칭 실패 시 null. */
+/**
+ * 크루 1개의 지역 코드(매칭 실패 시 null). 분류 규칙은 src/lib/utils/region-utils.ts 한 곳에 있고,
+ * 크루 목록의 지역 칩(filterCrewsByRegion)도 같은 함수를 써서 두 화면 숫자가 같다.
+ */
 export function regionCodeForCrew(crew: Crew): RegionCode | null {
-  // 주의: main_address 우선. filterCrewsByRegion(region-utils.ts)은
-  // address(=detail_address||main_address) 우선이라 상세주소가 다른 시/도로
-  // 시작하는 데이터에서 잘못 분류됨 — 이 함수는 그 버그를 회피.
-  //
-  // 다만 main_address 가 "남산"·"산본역"처럼 장소 이름만 적힌 크루가 절반을 넘는다(2026-11-24 기준
-  // 318곳 중 181곳). 이런 크루는 상세주소("경기 군포시 …")로 한 번 더 찾는다 — 안 그러면
-  // 지역 페이지에서 빠져 크루 단독 페이지로 가는 내부 링크가 없다.
-  return (
-    regionCodeForAddress(crew.location.main_address ?? "") ??
-    regionCodeForAddress(crew.location.address ?? "")
-  );
+  const code = regionCodeForCrewUtil(crew);
+  return code && (getAllRegionCodes() as string[]).includes(code) ? (code as RegionCode) : null;
 }
 
 export const getRegionSummaries = cache(async (): Promise<RegionSummary[]> => {

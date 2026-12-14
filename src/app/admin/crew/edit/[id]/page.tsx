@@ -38,6 +38,7 @@ import { Crew } from "@/lib/types/crew";
 import { ACTIVITY_DAYS, ActivityDay } from "@/lib/types/crewInsert";
 import { KickerLabel } from "@/components/design/cartographic";
 import { cn } from "@/lib/utils";
+import { CSS_VARIABLES } from "@/lib/constants";
 
 const CrewLocationPickerMap = dynamic(
   () => import("@/components/map/CrewLocationPickerMap"),
@@ -447,7 +448,11 @@ export default function EditCrewPage() {
 
   // ── Form ─────────────────────────────────────────────────────
   return (
-    <main className='min-h-screen bg-background pb-28'>
+    <main
+      className='min-h-screen bg-background'
+      // 하단 관리자 탭(AdminBottomNav) + 그 위 저장 줄 높이만큼 비워 마지막 카드가 가려지지 않게
+      style={{ paddingBottom: `calc(${CSS_VARIABLES.MOBILE_NAV_PADDING} + 88px)` }}
+    >
       {/* Sticky top bar — back / crew name / visibility badge */}
       <header className='sticky top-0 z-30 bg-background/95 backdrop-blur-md border-b border-cart-rule'>
         <div className='flex items-center justify-between px-[18px] py-3 gap-2'>
@@ -946,9 +951,12 @@ export default function EditCrewPage() {
 
       {/* Sticky bottom save action */}
       <div
-        className='fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-30 bg-background/95 backdrop-blur-md border-t border-cart-rule'
+        className='fixed left-1/2 -translate-x-1/2 w-full max-w-[430px] z-30 bg-background/95 backdrop-blur-md border-t border-cart-rule'
         style={{
-          paddingBottom: `calc(env(safe-area-inset-bottom, 0px) + 12px)`,
+          // 관리자 하단 탭(z-[9999], 같은 bottom-0)에 깔려 저장 줄이 안 보이던 문제 —
+          // 탭 높이(+안전 영역)만큼 위에 띄운다. (2026-12 UI 심사 A-CREWEDIT-01)
+          bottom: CSS_VARIABLES.MOBILE_NAV_PADDING,
+          paddingBottom: 12,
           paddingTop: 12,
         }}
       >
