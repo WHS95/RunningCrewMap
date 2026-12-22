@@ -88,6 +88,43 @@ function MapHeroCTA({ crewCount }: { crewCount: number }) {
   );
 }
 
+// ── 앱 소개 카드 — /app(단독 정적 HTML)으로 간다. 앱 라우터 밖이라 일반 링크로 연다.
+function AppIntroCard() {
+  return (
+    <a
+      href='/app'
+      className='group relative block w-full overflow-hidden rounded-[4px] border border-cart-rule bg-cart-paper p-5 min-h-[164px] card-press
+        transition-colors duration-200 hover:border-[hsl(var(--lime))]/50
+        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--lime))]/50'
+    >
+      <div className='relative z-10 max-w-[62%]'>
+        <KickerLabel tone='lime'>· RUNHOUSE CLUB APP</KickerLabel>
+        <h2 className='mt-2.5 text-[19px] font-bold leading-[1.25] tracking-[-0.03em] text-cart-ink break-keep'>
+          크루의 모든 러닝을
+          <br />
+          한곳에 모아요
+        </h2>
+        <p className='mt-2 text-[12px] leading-relaxed text-cart-ink-60 break-keep'>
+          출석과 거리를 기록하고 시즌 목표를 함께 채워요
+        </p>
+        <span className='mt-3 inline-flex items-center gap-1 text-[13px] font-bold text-[hsl(var(--lime))]'>
+          앱 둘러보기
+          <ArrowRight className='w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5' strokeWidth={2.2} />
+        </span>
+      </div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src='/app/phone.webp'
+        alt=''
+        width={720}
+        height={1473}
+        loading='lazy'
+        className='pointer-events-none absolute right-3 top-5 w-[118px] h-auto transition-transform duration-500 ease-out group-hover:-translate-y-1.5'
+      />
+    </a>
+  );
+}
+
 // Fallback banners — used only if the DB has no active rows (e.g. before
 // the migration is applied). Once /admin/events has entries, those win.
 const FALLBACK_BANNERS = [
@@ -290,6 +327,11 @@ export function HomeContent({
           link to /. */}
       <section className="px-[18px] mb-3">
         <MapHeroCTA crewCount={registeredCrews} />
+      </section>
+
+      {/* 앱 소개 — 크루 찾기 바로 아래. */}
+      <section className="px-[18px] mb-3">
+        <AppIntroCard />
       </section>
 
       {/* Secondary info cards — smaller, supporting the hero above. */}
