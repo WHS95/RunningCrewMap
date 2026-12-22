@@ -125,21 +125,6 @@ function AppIntroCard() {
   );
 }
 
-// Fallback banners — used only if the DB has no active rows (e.g. before
-// the migration is applied). Once /admin/events has entries, those win.
-const FALLBACK_BANNERS = [
-  {
-    id: 1,
-    link: "/notice/event/3",
-    imageUrl: "/runhousecapThumnail.png",
-    title: "러닝 모자 제작 오픈",
-    description: "등록 크루 한정 특가 - 러닝 최적화 모자",
-    variant: "cap" as const,
-    code: "0312",
-    cta: "RUNHOUSE →",
-  },
-];
-
 interface InfoCardProps {
   icon: "running" | "marathon" | "mbti";
   title: string;
@@ -306,8 +291,6 @@ export function HomeContent({
   marathonsThisMonth,
   banners,
 }: HomeContentProps) {
-  const items =
-    banners && banners.length > 0 ? banners : FALLBACK_BANNERS;
   return (
     <div
       className="flex flex-col min-h-screen bg-background"
@@ -316,10 +299,12 @@ export function HomeContent({
         paddingBottom: CSS_VARIABLES.MOBILE_NAV_PADDING,
       }}
     >
-      {/* Notice banner */}
-      <section className="pb-2">
-        <NoticeBanner items={items} />
-      </section>
+      {/* Notice banner — /admin/events 에서 켜 둔 배너가 있을 때만 보인다. */}
+      {banners && banners.length > 0 && (
+        <section className="pb-2">
+          <NoticeBanner items={banners} />
+        </section>
+      )}
 
       {/* Hero CTA — the primary action on the landing page. Taller card,
           lime fill, large display headline so it reads as THE thing to do
