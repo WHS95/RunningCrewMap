@@ -15,6 +15,11 @@ const nextConfig = {
         source: "/record/:path*",
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       },
+      {
+        // 매장 사장님 소개(/store/start)의 3D 그림 136장 — 다시 열 때 한 장씩 확인하지 않게 하루 저장
+        source: "/store-start/:dir(frames|phone|img)/:file*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400" }],
+      },
     ];
   },
   async redirects() {
@@ -60,6 +65,8 @@ const nextConfig = {
       { source: "/league", destination: "/league/demo.html" },
       // RUNHOUSE CLUB 앱 소개 — 단독 정적 HTML(public/app/index.html)을 /app 주소로 연다. 원본·생성기는 scripts/app-page/.
       { source: "/app", destination: "/app/index.html" },
+      // 매장 사장님 소개 — 3D 매장 · 앱 화면 체험 단독 정적 HTML(public/store-start/index.html). 등록은 /store/register 로 보낸다.
+      { source: "/store/start", destination: "/store-start/index.html" },
       // 리그 앱 기록 연동 안내 — 카카오톡 자동응답에 거는 단독 정적 HTML(public/app-connect-guide/*.html).
       // 원본·생성기는 runhouse-league 저장소 docs/연동-메뉴얼/build-web.py.
       { source: "/app-connect-guide", destination: "/app-connect-guide/index.html" },
@@ -131,7 +138,7 @@ const nextConfig = {
 export default withSerwist({
   swSrc: "src/sw.ts",
   swDest: "public/sw.js",
-  // public 파일은 방문자 기기에 미리 저장된다. 앱 소개(/app)는 영상이 커서(4.5MB) 그 폴더만 뺀다.
-  globPublicPatterns: ["*", "!(app)/**/*"],
+  // public 파일은 방문자 기기에 미리 저장된다. 앱 소개(/app)는 영상(4.5MB), 매장 소개(/store-start)는 3D 그림(6MB)이 커서 뺀다.
+  globPublicPatterns: ["*", "!(app|store-start)/**/*"],
   disable: process.env.NODE_ENV === "development",
 })(nextConfig);
