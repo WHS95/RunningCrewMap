@@ -165,3 +165,6 @@ body { font-family: var(--f-body); }
 @keyframes down { 0%, 85%, 100% { opacity: .3; transform: translateY(-4px); } 25%, 50% { opacity: 1; transform: translateY(4px); } }
 @media (max-width: 860px) { .down { bottom: max(30px, env(safe-area-inset-bottom, 0px)); } }
 @media (prefers-reduced-motion: reduce) { .down path { animation: none; opacity: 1; } }
+
+/* 맨 아래 약관 링크 */
+.get .legal { display: flex; gap: 20px; margin-top: 6px; } .get .legal a { min-height: 44px; padding: 0; border-radius: 0; background: none; color: var(--ink); font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }

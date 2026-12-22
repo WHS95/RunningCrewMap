@@ -1,7 +1,7 @@
 """RUNHOUSE CLUB 앱 소개 페이지(/app)를 만든다: python3 scripts/app-page/build.py
 체험 화면은 public/league/demo.html 을 읽어 쓰고, 결과는 public/app/index.html 한 장이다(직접 고치지 않는다).
 시안용으로 상대 경로 한 벌이 필요하면 폴더를 넘긴다: python3 scripts/app-page/build.py <폴더>"""
-import os,re,shutil,sys
+import json,os,re,shutil,sys
 HERE=os.path.dirname(os.path.abspath(__file__)); PUB=os.path.join(HERE,'..','..','public')
 d=open(os.path.join(PUB,'league','demo.html'),encoding='utf-8').read()
 css=max(re.findall(r'<style>(.*?)</style>',d,re.S),key=len); css=re.sub(r'@media \(prefers-color-scheme: dark\) \{ :root.*?\} \}\n','',css); css=re.sub(r':root\[data-theme="dark"\].*?\}\n','',css); assert 'prefers-color-scheme' not in css and 'data-theme' not in css
@@ -75,6 +75,8 @@ h=f'''<!DOCTYPE html>
 web=h.replace('"film/','"/app/film/').replace('url(film/','url(/app/film/')
 web=re.sub(r'<meta name="claude:search".*?>\n','',web)
 T,D='RUNHOUSE CLUB | 러닝 크루를 위한 앱','크루의 모든 러닝을 한곳에 모아요. 출석과 거리를 기록하고 시즌 목표를 함께 채우는 러닝 크루 앱이에요. 설치하기 전에 직접 눌러 볼 수 있어요.'
+# 검색엔진에 알려 주는 앱 정보. 별점처럼 바뀌는 값은 넣지 않는다
+LD={'@context':'https://schema.org','@type':'MobileApplication','name':'RUNHOUSE CLUB','alternateName':['런하우스','런하우스 리그'],'description':D,'url':'https://www.runhouse.club/app','image':'https://www.runhouse.club/app/og.png','applicationCategory':'HealthApplication','operatingSystem':'iOS, Android','inLanguage':'ko','offers':{'@type':'Offer','price':'0','priceCurrency':'KRW'},'installUrl':['https://apps.apple.com/kr/app/id6808215626','https://play.google.com/store/apps/details?id=com.runhouse.app'],'publisher':{'@type':'Organization','name':'런하우스','url':'https://www.runhouse.club'}}
 web=re.sub(r'<title>.*?</title>',f'<title>{T}</title>',web)
 web=web.replace('<meta property="og:title" content="RUNHOUSE CLUB">',f'''<meta name="description" content="{D}">
 <link rel="canonical" href="https://www.runhouse.club/app">
@@ -88,7 +90,10 @@ web=web.replace('<meta property="og:title" content="RUNHOUSE CLUB">',f'''<meta n
 <meta property="og:image" content="https://www.runhouse.club/app/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta name="twitter:card" content="summary_large_image">''')
+<meta property="og:image:alt" content="RUNHOUSE CLUB, 함께 달리는 러닝 크루를 위한 곳">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{json.dumps(LD,ensure_ascii=False)}</script>''')
+open(os.path.join(PUB,'app','qr.svg'),'w',encoding='utf-8').write(r('qr.svg').replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" ',1))   # 홈 PC 소개에서 쓴다
 open(os.path.join(PUB,'app','index.html'),'w',encoding='utf-8').write(web); print('public/app/index.html',len(web))
 if len(sys.argv)>1:
     S=sys.argv[1]; shutil.copytree(os.path.join(PUB,'app','film'),os.path.join(S,'film'),dirs_exist_ok=True); shutil.copy(os.path.join(PUB,'league','join-og.png'),os.path.join(S,'film'))

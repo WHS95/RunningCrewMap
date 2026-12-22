@@ -173,7 +173,7 @@ export default function RootLayout({
                 right gutter (lg+ viewports). Hides on admin / token-edit
                 focus routes via its own pathname check. */}
             <DesktopSidePanel />
-            {/* 왼쪽 거터 — 런하우스 리그 앱 체험판(/league) 진입 카드. */}
+            {/* 왼쪽 거터 — RUNHOUSE CLUB 앱 소개(/app). 홈에서는 크게, 다른 화면에서는 카드로. */}
             <DesktopLeaguePanel />
             <Toaster />
           </ClientLayout>
