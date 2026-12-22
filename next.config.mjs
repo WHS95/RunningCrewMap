@@ -19,6 +19,25 @@ const nextConfig = {
   },
   async redirects() {
     return [
+      // 앱 소개 페이지 QR(/app?get=1) — 찍은 휴대폰에 맞는 스토어로 바로 보낸다. PC 등은 소개 페이지를 그대로 연다.
+      {
+        source: "/app",
+        has: [
+          { type: "query", key: "get", value: "1" },
+          { type: "header", key: "user-agent", value: ".*(iPhone|iPad|iPod).*" },
+        ],
+        destination: "https://apps.apple.com/kr/app/id6808215626",
+        permanent: false,
+      },
+      {
+        source: "/app",
+        has: [
+          { type: "query", key: "get", value: "1" },
+          { type: "header", key: "user-agent", value: ".*Android.*" },
+        ],
+        destination: "https://play.google.com/store/apps/details?id=com.runhouse.app",
+        permanent: false,
+      },
       // 정식 도메인(www.runhouse.club)으로 단일화.
       // 프로덕션 별칭 running-crew-map.vercel.app 로 들어온 요청만 잡는다.
       // 정확한 호스트 일치라서 브랜치 프리뷰(*-git-*, *-alex-seos-projects)와
@@ -39,6 +58,8 @@ const nextConfig = {
       // 런하우스 리그 앱 체험판 — 단독 정적 HTML(public/league/demo.html)을 /league 주소로 연다.
       // 앱 레이아웃(모바일 프레임 · 좌우 패널) 밖에서 자체 화면으로 렌더된다.
       { source: "/league", destination: "/league/demo.html" },
+      // RUNHOUSE CLUB 앱 소개 — 단독 정적 HTML(public/app/index.html)을 /app 주소로 연다. 원본·생성기는 scripts/app-page/.
+      { source: "/app", destination: "/app/index.html" },
       // 리그 앱 기록 연동 안내 — 카카오톡 자동응답에 거는 단독 정적 HTML(public/app-connect-guide/*.html).
       // 원본·생성기는 runhouse-league 저장소 docs/연동-메뉴얼/build-web.py.
       { source: "/app-connect-guide", destination: "/app-connect-guide/index.html" },
@@ -110,5 +131,7 @@ const nextConfig = {
 export default withSerwist({
   swSrc: "src/sw.ts",
   swDest: "public/sw.js",
+  // public 파일은 방문자 기기에 미리 저장된다. 앱 소개(/app)는 영상이 커서(4.5MB) 그 폴더만 뺀다.
+  globPublicPatterns: ["*", "!(app)/**/*"],
   disable: process.env.NODE_ENV === "development",
 })(nextConfig);

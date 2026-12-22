@@ -1,0 +1,43 @@
+<div class="track" id="track">
+  <div class="film" id="film">
+    <video id="v0" src="film/solo.mp4" poster="film/solo.jpg" muted loop playsinline autoplay preload="auto" aria-hidden="true"></video>
+    <video id="v1" src="film/pair.mp4" poster="film/pair.jpg" muted loop playsinline preload="auto" aria-hidden="true"></video>
+    <video id="v2" src="film/many.mp4" poster="film/many.jpg" muted loop playsinline preload="auto" aria-hidden="true"></video>
+    <div class="shade" id="shade"></div><div class="dim" id="dim"></div><div class="morning" id="morning"></div>
+    <div class="brand" id="brand" lang="en">RUNHOUSE CLUB</div>
+
+    <div class="copy s0" id="s0" style="opacity:1"><h1 lang="en"><span>RUNHOUSE</span><span>CLUB</span></h1><p>함께 달리는 러닝 크루를 위한 곳</p></div>
+    <div class="down wait" id="down"><span lang="en">Scroll down</span><b>아래로 스크롤해 보세요</b><svg viewBox="0 0 32 56" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l10 9 10-9"/><path d="M6 23l10 9 10-9"/><path d="M6 40l10 9 10-9"/></svg></div>
+    <div class="copy s1" id="s1"><h2><span class="en" lang="en">A home for running crews</span>크루의 모든 러닝을<br>한곳에 모아요</h2><p>출석과 거리를 기록하고<br>시즌 목표를 함께 채우는 앱이에요.</p></div>
+    <div class="copy c0" id="c0"><h2><span class="en" lang="en">Every solo run grows our crew</span>혼자만의 기록이<br>우리 크루의 성장으로</h2></div>
+    <div class="copy c1" id="c1"><span class="en" lang="en">Running together</span><div class="n"><span class="num" id="cnt">1</span><span class="w">명이</span><span class="w" id="cntl">달려요</span></div></div>
+    <div class="copy c2" id="c2"><h2><span class="en" lang="en">Every run adds up</span>각자 뛴 거리가<br>크루에 쌓여요</h2><p>따로 뛰어도 괜찮아요.<br>오늘 뛴 만큼 크루가 나아가요.</p></div>
+    <div class="copy c3" id="c3"><h2><span class="en" lang="en">Leveled up together</span>2,500km,<br>크루 레벨 4</h2><p>한 명이 아니라<br>크루가 같이 올린 숫자예요.</p></div>
+    <div class="copy c2" id="c5"><h2><span class="en" lang="en">Attendance, done</span>달린 기록으로<br>출석까지 끝내요</h2><p>이름을 하나씩 세지 않아도 돼요.<br>함께 뛴 크루원만 골라 주세요.</p></div>
+    <div class="copy c2" id="c6"><h2><span class="en" lang="en">No one left behind</span>뜸해진 크루원도<br>놓치지 않아요</h2><p>매주 오는 크루 리포트로 확인하고<br>먼저 안부를 전해 보세요.</p></div>
+    <div class="copy c2 c7" id="c7"><h2><span class="en" lang="en">One season, one team</span>시즌마다<br>크루가 한 팀이 돼요</h2><p>누가 빠른지 겨루지 않아요.<br>함께 달린 거리로 목표를 채워요.</p></div>
+    <div class="copy c8" id="c8"><span class="en" lang="en">Already running together</span><div class="lead">지금까지 크루들이 함께 쌓은 거리</div><div class="total"><span class="num" id="tkm">0</span><small>km+</small></div>
+      <ul class="facts"><li><b class="num" id="t1">0</b><span>함께 달린 러너</span></li><li><b class="num" id="t2">0</b><span>함께 달린 크루</span></li><li><b class="num" id="t3">0</b><span>모임 출석</span></li></ul><div class="asof">2026.12.22 기준</div></div>
+
+    <div class="space">
+      <div class="shadow" id="shadow"></div>
+      <main class="phone" id="phone">
+        <div class="rear" aria-hidden="true"><div class="cam"><i></i><i></i><i></i></div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16l10-6 3 3v-5"/></svg></div>
+        <div class="front"><div class="screen"><div class="screen" id="p" style="position:absolute;inset:0"></div><div id="show" aria-hidden="true"></div><div class="glare" id="glare"></div></div></div>
+      </main>
+    </div>
+
+    <div class="copy c4" id="c4"><h2><span class="en" lang="en">Try it yourself</span>직접 눌러 보세요</h2><p>크루장이 되어 출석을 처리하거나, 크루원으로 뛰어 보세요. 이름과 기록은 모두 예시예요.</p><ol class="steps" id="steps" hidden></ol><button class="reset" id="reset" type="button" hidden>다시 고르기</button></div>
+    <aside class="qrside" id="qrside">{{QR}}<span class="en" lang="en">Scan to get the app</span><b>휴대폰으로 찍어 보세요</b><span>앱을 바로 받을 수 있어요</span></aside>
+    <div class="dist" id="dist"><span class="num"><span id="km">0.00</span> <small>km</small></span><span class="rail"><i id="rail"></i></span><span class="cue">내리는 만큼 함께 달려요</span></div>
+  </div>
+</div>
+{{FAQ}}
+<section class="get" id="get"><div>
+  <h2><span class="en" lang="en">Start with your next run</span>다음 러닝부터<br>크루 거리로 쌓아 보세요</h2>
+  <p>앱을 설치하고 크루를 만들면 바로 시작할 수 있어요.</p>
+  <div class="go2"><a href="https://apps.apple.com/kr/app/id6808215626" target="_blank" rel="noopener" data-os="ios">App Store에서 받기</a><a href="https://play.google.com/store/apps/details?id=com.runhouse.app" target="_blank" rel="noopener" data-os="aos">Google Play에서 받기</a></div>
+  <small>화면 속 이름과 기록은 예시예요. 영상 Pexels, Mixkit</small>
+</div><aside class="qrbig">{{QR}}<span class="en" lang="en">Scan to get the app</span><b>휴대폰 카메라로 찍으면<br>앱을 바로 받을 수 있어요</b></aside></section>
+<a class="cta" id="cta" href="#get" aria-controls="qrpop">앱 설치</a>
+<div class="qrpop" id="qrpop" hidden>{{QR}}<span class="en" lang="en">Scan to get the app</span><b>휴대폰 카메라로 찍어 보세요</b><span>아이폰은 App Store, 갤럭시는 Google Play로 열려요</span></div>
