@@ -6,9 +6,16 @@ HERE=os.path.dirname(os.path.abspath(__file__)); PUB=os.path.join(HERE,'..','..'
 d=open(os.path.join(PUB,'league','demo.html'),encoding='utf-8').read()
 css=max(re.findall(r'<style>(.*?)</style>',d,re.S),key=len); css=re.sub(r'@media \(prefers-color-scheme: dark\) \{ :root.*?\} \}\n','',css); css=re.sub(r':root\[data-theme="dark"\].*?\}\n','',css); assert 'prefers-color-scheme' not in css and 'data-theme' not in css
 js=re.search(r'<script>\n(.*?)</script>',d,re.S).group(1)
-a='${roleCard("pick", "member", D.run, "크루원", "", true)}\n      ${roleCard("pick", "leader", D.crew, "크루장 · 운영진", "", true)}'
-assert a in js
-js=js.replace(a,'${roleCard("pick", "leader", D.crew, "크루장 · 운영진", "출석과 크루원 관리", true)}\n      ${roleCard("pick", "member", D.run, "크루원", "러닝과 크루 레벨", true)}')
+# 체험 첫 화면: 이미 러닝 앱을 쓰는 분이 대부분이라 연동을 맨 위에 둔다
+a=re.search(r'      <div class="kick">역할로 써 보기</div>\n.*?"건강 앱 기록 가져오기", "", true\)\}\n',js,re.S); assert a and a[0].count('roleCard(')==4
+js=js.replace(a[0],'''      <div class="kick">쓰던 러닝 앱이 있다면</div>
+      ${roleCard("pick", "health", D.watch, "쓰던 앱 기록 가져오기", "나이키런클럽 · Garmin 등", true)}
+      <div class="kick">역할로 써 보기</div>
+      ${roleCard("pick", "leader", D.crew, "크루장 · 운영진", "출석과 크루원 관리", true)}
+      ${roleCard("pick", "member", D.run, "크루원", "러닝과 크루 레벨", true)}
+      <div class="kick">기능 하나만 보기</div>
+      ${roleCard("pick", "invite", D.key, "크루원 초대하기", "", true)}
+''')
 r=lambda f:open(os.path.join(HERE,f),encoding='utf-8').read()
 # 체험 날짜: 원본은 2026.10.22(목)을 오늘로 쓴다. 열어 본 날 이전의 가장 가까운 「22일 이후 목요일」로 통째로 옮기면 요일과 '이번 달'이 모두 맞는다
 def tok(t):
@@ -46,7 +53,7 @@ window.goalCard = (km, st, nx) => `<div class="card" style="padding:20px"><div c
 i=js.index('  const league = () =>'); j=js.index('  const menu = inHealth')
 js=pre+js[:i]+'  const league = () => `<div class="scroll" data-scroll><div class="pad"><div class="top"><h1>리그</h1></div>${goalCard("562", "2단계", "3단계까지 938km")}</div></div>`;\n'+js[j:]
 qa=re.findall(r'<div><dt>(.*?)</dt><dd>(.*?)</dd></div>',d)
-fq=[("크루원은 어떻게 초대하나요?","크루 스페이스 메뉴의 소식·공유에서 초대 코드를 만들어 보내면 돼요. 받은 분은 앱을 설치하고 코드를 넣은 뒤 가입 안내에 동의하면 바로 크루원이 돼요.")]+qa
+fq=[("쓰던 러닝 앱을 계속 써도 되나요?","네. 나이키런클럽, Garmin, Apple Watch, 삼성 헬스, Strava, COROS처럼 쓰던 앱으로 뛰면 돼요. 아이폰은 Apple 건강, 갤럭시는 헬스 커넥트로 기록을 보내도록 한 번 켜 두면 런하우스에서 가져올 수 있어요."),("크루원은 어떻게 초대하나요?","크루 스페이스 메뉴의 소식·공유에서 초대 코드를 만들어 보내면 돼요. 받은 분은 앱을 설치하고 코드를 넣은 뒤 가입 안내에 동의하면 바로 크루원이 돼요.")]+qa
 FAQ='<section class="faq"><h2><span class="en" lang="en">Good to know</span>자주 묻는 것</h2><div>'+''.join(f'<details><summary>{q}</summary><p>{a}</p></details>' for q,a in fq)+'</div></section>'
 body=r('film.html').replace('{{QR}}',r('qr.svg').strip()).replace('{{FAQ}}',FAQ)
 h=f'''<!DOCTYPE html>

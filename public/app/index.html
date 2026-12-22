@@ -258,7 +258,7 @@ button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
   --ph: min(864px, calc(100svh - 84px)); --pw: clamp(340px, calc(var(--ph) * .485), 410px); }
 html { background: #000; }
 body { padding: 0; margin: 0; background: var(--page); overflow-x: clip; }
-.track { position: relative; height: 1370svh; }
+.track { position: relative; height: 1540svh; }
 .film { position: sticky; top: 0; height: 100svh; overflow: hidden; background: #000; color: #f7f7f8; }
 .film video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
 .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8,9,11,.55) 0%, rgba(8,9,11,.05) 35%, rgba(8,9,11,.2) 60%, rgba(8,9,11,.85) 100%); }
@@ -423,6 +423,12 @@ body { font-family: var(--f-body); }
 
 /* 맨 아래 약관 링크 */
 .get .legal { display: flex; gap: 20px; margin-top: 6px; } .get .legal a { min-height: 44px; padding: 0; border-radius: 0; background: none; color: var(--ink); font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+/* 연동 장면: 쓰던 앱이 켜지고 → 건강 앱 → 가져온 기록이 크루로 */
+.apps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .apps span { display: flex; align-items: center; justify-content: space-between; min-height: 46px; padding: 0 12px; border-radius: 14px; background: var(--card); font-size: 14px; font-weight: 700; color: var(--fg3); transition: color .25s, box-shadow .25s; } .apps i { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: transparent; background: rgba(255,255,255,.08); transition: background .25s, color .25s; } .apps svg { width: 11px; height: 11px; }
+.apps .on { color: var(--fg); box-shadow: inset 0 0 0 1px rgba(207,239,104,.45); } .apps .on i { background: var(--lime); color: var(--ink); }
+.via { display: flex; align-items: center; gap: 10px; padding: 14px 4px 10px; font-size: 13px; font-weight: 600; color: var(--fg2); } .via::before, .via::after { content: ""; flex: 1; height: 1px; background: rgba(255,255,255,.14); }
+@media (max-width: 860px) { #sE .got:last-child { display: none; } #sEdone.up2 { top: 448px; } }
+@media (max-width: 860px) and (max-height: 720px) { #c9 h2 { font-size: 26px; } #c9 .en { margin-bottom: 6px; } #c9 p { margin-top: 6px; font-size: 15px; line-height: 1.45; } }
 </style>
 </head>
 <body>
@@ -439,6 +445,7 @@ body { font-family: var(--f-body); }
     <div class="copy s1" id="s1"><h2><span class="en" lang="en">A home for running crews</span>크루의 모든 러닝을<br>한곳에 모아요</h2><p>출석과 거리를 기록하고<br>시즌 목표를 함께 채우는 앱이에요.</p></div>
     <div class="copy c0" id="c0"><h2><span class="en" lang="en">Every solo run grows our crew</span>혼자만의 기록이<br>우리 크루의 성장으로</h2></div>
     <div class="copy c1" id="c1"><span class="en" lang="en">Running together</span><div class="n"><span class="num" id="cnt">1</span><span class="w">명이</span><span class="w" id="cntl">달려요</span></div></div>
+    <div class="copy c2" id="c9"><h2><span class="en" lang="en">Keep your running app</span>러닝 기록은<br>사용하던<br>앱, 워치 그대로</h2><p>건강 앱에서 기록을 가져와<br>골라서 크루에 넣어요.</p></div>
     <div class="copy c2" id="c2"><h2><span class="en" lang="en">Every run adds up</span>각자 뛴 거리가<br>크루에 쌓여요</h2><p>따로 뛰어도 괜찮아요.<br>오늘 뛴 만큼 크루가 나아가요.</p></div>
     <div class="copy c3" id="c3"><h2><span class="en" lang="en">Leveled up together</span>2,500km,<br>크루 레벨 4</h2><p>한 명이 아니라<br>크루가 같이 올린 숫자예요.</p></div>
     <div class="copy c2" id="c5"><h2><span class="en" lang="en">Attendance, done</span>달린 기록으로<br>출석까지 끝내요</h2><p>이름을 하나씩 세지 않아도 돼요.<br>함께 뛴 크루원만 골라 주세요.</p></div>
@@ -455,12 +462,12 @@ body { font-family: var(--f-body); }
       </main>
     </div>
 
-    <div class="copy c4" id="c4"><h2><span class="en" lang="en">Try it yourself</span>직접 눌러 보세요</h2><p>크루장이 되어 출석을 처리하거나, 크루원으로 뛰어 보세요. 이름과 기록은 모두 예시예요.</p><ol class="steps" id="steps" hidden></ol><button class="reset" id="reset" type="button" hidden>다시 고르기</button></div>
+    <div class="copy c4" id="c4"><h2><span class="en" lang="en">Try it yourself</span>직접 눌러 보세요</h2><p>쓰던 러닝 앱을 연결하거나, 크루장이 되어 출석을 처리해 보세요. 이름과 기록은 모두 예시예요.</p><ol class="steps" id="steps" hidden></ol><button class="reset" id="reset" type="button" hidden>다시 고르기</button></div>
     <aside class="qrside" id="qrside"><svg class="qr" viewBox="-3 -3 35 35" shape-rendering="crispEdges" role="img" aria-label="런하우스 리그 앱을 받는 QR 코드"><path fill="#17181A" d="M0 0h7v1h-7zM10 0h6v1h-6zM18 0h1v1h-1zM22 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h5v1h-5zM15 1h1v1h-1zM20 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM8 2h5v1h-5zM14 2h1v1h-1zM16 2h1v1h-1zM18 2h2v1h-2zM22 2h1v1h-1zM24 2h3v1h-3zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM8 3h1v1h-1zM14 3h4v1h-4zM20 3h1v1h-1zM22 3h1v1h-1zM24 3h3v1h-3zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM10 4h6v1h-6zM19 4h2v1h-2zM22 4h1v1h-1zM24 4h3v1h-3zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM12 5h3v1h-3zM16 5h1v1h-1zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h7v1h-7zM8 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM19 7h2v1h-2zM0 8h1v1h-1zM6 8h1v1h-1zM8 8h2v1h-2zM12 8h1v1h-1zM14 8h4v1h-4zM19 8h1v1h-1zM21 8h2v1h-2zM25 8h3v1h-3zM1 9h1v1h-1zM3 9h1v1h-1zM5 9h1v1h-1zM9 9h4v1h-4zM14 9h3v1h-3zM18 9h4v1h-4zM23 9h2v1h-2zM26 9h2v1h-2zM0 10h1v1h-1zM2 10h3v1h-3zM6 10h1v1h-1zM8 10h1v1h-1zM11 10h2v1h-2zM15 10h4v1h-4zM20 10h2v1h-2zM0 11h3v1h-3zM5 11h1v1h-1zM8 11h1v1h-1zM12 11h1v1h-1zM14 11h1v1h-1zM16 11h1v1h-1zM18 11h1v1h-1zM20 11h1v1h-1zM22 11h2v1h-2zM25 11h1v1h-1zM1 12h1v1h-1zM5 12h3v1h-3zM9 12h1v1h-1zM12 12h3v1h-3zM18 12h3v1h-3zM22 12h2v1h-2zM28 12h1v1h-1zM1 13h3v1h-3zM9 13h1v1h-1zM12 13h4v1h-4zM17 13h6v1h-6zM24 13h1v1h-1zM27 13h2v1h-2zM0 14h2v1h-2zM6 14h1v1h-1zM8 14h2v1h-2zM13 14h3v1h-3zM17 14h1v1h-1zM20 14h1v1h-1zM23 14h1v1h-1zM25 14h2v1h-2zM0 15h1v1h-1zM2 15h2v1h-2zM5 15h1v1h-1zM7 15h4v1h-4zM13 15h2v1h-2zM19 15h6v1h-6zM26 15h1v1h-1zM28 15h1v1h-1zM0 16h4v1h-4zM6 16h1v1h-1zM8 16h2v1h-2zM12 16h1v1h-1zM14 16h4v1h-4zM20 16h1v1h-1zM23 16h1v1h-1zM25 16h2v1h-2zM0 17h1v1h-1zM2 17h2v1h-2zM5 17h1v1h-1zM7 17h1v1h-1zM12 17h1v1h-1zM15 17h2v1h-2zM18 17h3v1h-3zM22 17h3v1h-3zM26 17h3v1h-3zM0 18h2v1h-2zM4 18h3v1h-3zM9 18h2v1h-2zM13 18h3v1h-3zM17 18h3v1h-3zM25 18h1v1h-1zM28 18h1v1h-1zM0 19h1v1h-1zM2 19h2v1h-2zM5 19h1v1h-1zM8 19h1v1h-1zM11 19h2v1h-2zM14 19h1v1h-1zM16 19h1v1h-1zM20 19h1v1h-1zM22 19h3v1h-3zM0 20h1v1h-1zM2 20h1v1h-1zM4 20h4v1h-4zM15 20h1v1h-1zM17 20h1v1h-1zM20 20h5v1h-5zM26 20h3v1h-3zM8 21h1v1h-1zM10 21h1v1h-1zM13 21h1v1h-1zM15 21h1v1h-1zM19 21h2v1h-2zM24 21h2v1h-2zM0 22h7v1h-7zM10 22h1v1h-1zM13 22h4v1h-4zM18 22h3v1h-3zM22 22h1v1h-1zM24 22h3v1h-3zM0 23h1v1h-1zM6 23h1v1h-1zM11 23h1v1h-1zM13 23h1v1h-1zM15 23h2v1h-2zM18 23h3v1h-3zM24 23h1v1h-1zM27 23h2v1h-2zM0 24h1v1h-1zM2 24h3v1h-3zM6 24h1v1h-1zM10 24h2v1h-2zM13 24h1v1h-1zM15 24h2v1h-2zM19 24h7v1h-7zM27 24h2v1h-2zM0 25h1v1h-1zM2 25h3v1h-3zM6 25h1v1h-1zM9 25h3v1h-3zM13 25h1v1h-1zM15 25h2v1h-2zM19 25h3v1h-3zM23 25h1v1h-1zM25 25h2v1h-2zM28 25h1v1h-1zM0 26h1v1h-1zM2 26h3v1h-3zM6 26h1v1h-1zM9 26h1v1h-1zM11 26h1v1h-1zM13 26h1v1h-1zM15 26h2v1h-2zM18 26h10v1h-10zM0 27h1v1h-1zM6 27h1v1h-1zM10 27h1v1h-1zM13 27h3v1h-3zM18 27h1v1h-1zM23 27h1v1h-1zM25 27h2v1h-2zM28 27h1v1h-1zM0 28h7v1h-7zM8 28h1v1h-1zM11 28h1v1h-1zM13 28h1v1h-1zM16 28h4v1h-4zM21 28h1v1h-1zM23 28h4v1h-4z"/></svg><span class="en" lang="en">Scan to get the app</span><b>휴대폰으로 찍어 보세요</b><span>앱을 바로 받을 수 있어요</span></aside>
     <div class="dist" id="dist"><span class="num"><span id="km">0.00</span> <small>km</small></span><span class="rail"><i id="rail"></i></span><span class="cue">내리는 만큼 함께 달려요</span></div>
   </div>
 </div>
-<section class="faq"><h2><span class="en" lang="en">Good to know</span>자주 묻는 것</h2><div><details><summary>크루원은 어떻게 초대하나요?</summary><p>크루 스페이스 메뉴의 소식·공유에서 초대 코드를 만들어 보내면 돼요. 받은 분은 앱을 설치하고 코드를 넣은 뒤 가입 안내에 동의하면 바로 크루원이 돼요.</p></details><details><summary>삼성 헬스를 바로 연결하나요?</summary><p>아니요. 삼성 헬스 기록은 Google 헬스 커넥트를 거쳐 들어와요. 삼성 헬스 설정 → 헬스 커넥트에서 운동과 거리 쓰기를 한 번 허용해 두면 돼요.</p></details><details><summary>가져오면 크루 기록에 바로 들어가나요?</summary><p>아니요. 가져온 러닝은 내 러닝 기록에 먼저 쌓여요. 기록을 열어 크루에 넣어야 크루 거리와 리그에 반영돼요.</p></details><details><summary>언제, 얼마나 가져오나요?</summary><p>처음에는 최근 30일 러닝을 가져와요. 그 뒤로는 앱을 열 때마다 빠진 기록을 이어서 가져와요.</p></details><details><summary>무엇을 가져가나요?</summary><p>러닝 날짜·시각·거리·시간과 기록을 만든 앱 이름이에요. 심박·칼로리·몸무게는 읽지 않아요. 경로는 이 폰에만 저장하고 서버로 보내지 않아요.</p></details><details><summary>가민 · 스트라바도 되나요?</summary><p>각 앱에서 Apple 건강(갤럭시는 헬스 커넥트)으로 보내기를 켜 두면 같은 길로 들어와요.</p></details></div></section>
+<section class="faq"><h2><span class="en" lang="en">Good to know</span>자주 묻는 것</h2><div><details><summary>쓰던 러닝 앱을 계속 써도 되나요?</summary><p>네. 나이키런클럽, Garmin, Apple Watch, 삼성 헬스, Strava, COROS처럼 쓰던 앱으로 뛰면 돼요. 아이폰은 Apple 건강, 갤럭시는 헬스 커넥트로 기록을 보내도록 한 번 켜 두면 런하우스에서 가져올 수 있어요.</p></details><details><summary>크루원은 어떻게 초대하나요?</summary><p>크루 스페이스 메뉴의 소식·공유에서 초대 코드를 만들어 보내면 돼요. 받은 분은 앱을 설치하고 코드를 넣은 뒤 가입 안내에 동의하면 바로 크루원이 돼요.</p></details><details><summary>삼성 헬스를 바로 연결하나요?</summary><p>아니요. 삼성 헬스 기록은 Google 헬스 커넥트를 거쳐 들어와요. 삼성 헬스 설정 → 헬스 커넥트에서 운동과 거리 쓰기를 한 번 허용해 두면 돼요.</p></details><details><summary>가져오면 크루 기록에 바로 들어가나요?</summary><p>아니요. 가져온 러닝은 내 러닝 기록에 먼저 쌓여요. 기록을 열어 크루에 넣어야 크루 거리와 리그에 반영돼요.</p></details><details><summary>언제, 얼마나 가져오나요?</summary><p>처음에는 최근 30일 러닝을 가져와요. 그 뒤로는 앱을 열 때마다 빠진 기록을 이어서 가져와요.</p></details><details><summary>무엇을 가져가나요?</summary><p>러닝 날짜·시각·거리·시간과 기록을 만든 앱 이름이에요. 심박·칼로리·몸무게는 읽지 않아요. 경로는 이 폰에만 저장하고 서버로 보내지 않아요.</p></details><details><summary>가민 · 스트라바도 되나요?</summary><p>각 앱에서 Apple 건강(갤럭시는 헬스 커넥트)으로 보내기를 켜 두면 같은 길로 들어와요.</p></details></div></section>
 <section class="get" id="get"><div>
   <h2><span class="en" lang="en">Start with your next run</span>다음 러닝부터<br>크루 거리로 쌓아 보세요</h2>
   <p>앱을 설치하고 크루를 만들면 바로 시작할 수 있어요.</p>
@@ -616,12 +623,13 @@ window.goalCard = (km, st, nx) => `<div class="card" style="padding:20px"><div c
   // ── 역할 고르기 · 잠금화면 ──
   const pickScreen = () => sbar() + `<div class="pick">
       <h1 style="margin:0 0 6px;font-size:24px;line-height:32px;font-weight:800">${CREW}에서<br>무엇을 해 볼까요?</h1>
+      <div class="kick">쓰던 러닝 앱이 있다면</div>
+      ${roleCard("pick", "health", D.watch, "쓰던 앱 기록 가져오기", "나이키런클럽 · Garmin 등", true)}
       <div class="kick">역할로 써 보기</div>
       ${roleCard("pick", "leader", D.crew, "크루장 · 운영진", "출석과 크루원 관리", true)}
       ${roleCard("pick", "member", D.run, "크루원", "러닝과 크루 레벨", true)}
       <div class="kick">기능 하나만 보기</div>
       ${roleCard("pick", "invite", D.key, "크루원 초대하기", "", true)}
-      ${roleCard("pick", "health", D.watch, "건강 앱 기록 가져오기", "", true)}
     </div>`;
   const lockScreen = () => `<div class="island"></div><div class="lock">
       <div class="date">${DT.m}월 ${DT.day}일 목요일</div>
@@ -1572,6 +1580,8 @@ window.goalCard = (km, st, nx) => `<div class="card" style="padding:20px"><div c
   // 폰 속 연출 화면: 네 명이 뛴 거리가 차례로 들어와 2,500km 를 넘긴다
   const RUNS = [["민준", 5.82, "06:31"], ["서연", 7.14, "06:30"], ["지수", 6.24, "06:32"], ["준호", 8.3, "06:30"]], BASE = 2476.3;
   const tick = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  // 쓰던 앱 → 건강 앱 → 크루. 가져온 기록은 자동으로 들어가지 않고 골라서 넣는다(앱 동작 그대로)
+  const APPS = ["나이키런클럽", "Garmin", "Apple Watch", "삼성 헬스", "Strava", "COROS"], GOT = [[21, "아침 러닝", "6.42"], [19, "저녁 러닝", "5.05"], [17, "아침 러닝", "10.20"]];
   $("show").innerHTML = `<div class="island"></div><div class="sbar"><span>07:16</span><i>●●●● 5G ▮</i></div>
     <div class="scr" id="sA"><div class="top"><h1>런하우스 크루</h1></div>
     <div class="card" style="padding:20px;background:radial-gradient(70% 60% at 50% 0%,rgba(207,239,104,.18),rgba(207,239,104,0) 70%),var(--card)">
@@ -1581,6 +1591,10 @@ window.goalCard = (km, st, nx) => `<div class="card" style="padding:20px"><div c
     <div style="padding:18px 4px 8px;font-size:18px;font-weight:700">오늘 함께 뛴 크루원</div>
     <div class="card" style="padding:4px 14px">${RUNS.map(r => `<div class="row rr" style="min-height:60px"><span class="av">${r[0].slice(-1)}</span><div class="grow"><div style="font-size:15px;font-weight:700">${r[0]}</div><div class="cap">${r[2]} 시작</div></div><span class="num" style="font-size:18px;color:var(--lime)">+${r[1].toFixed(2)}km</span></div>`).join("")}</div>
     <div class="up2 limegrad" id="sup">크루 레벨 4가 됐어요</div></div>
+    <div class="scr" id="sE"><div class="top"><h1>건강 앱 연동</h1></div>
+      <div class="apps">${APPS.map(a => `<span>${a}<i>${tick}</i></span>`).join("")}</div><div class="via">건강 앱에서 가져와요</div>
+      <div class="card" style="padding:4px 14px">${GOT.map(([d, t, v]) => `<div class="row got" style="min-height:60px"><div class="grow"><div class="num" style="font-size:18px">${v}km</div><div class="cap">${window.DT.md(d)} · ${t}</div></div><span class="tag">반영 전</span></div>`).join("")}</div>
+      <div class="up2 limegrad" id="sEdone">6.42km를 크루에 넣었어요</div></div>
     <div class="scr" id="sB"><div class="top"><h1>크루 러닝</h1></div><div class="cap" style="padding:0 4px 12px;font-size:14px">오늘 새벽 정기런 · 기록 4개</div>
       <div class="card" style="padding:4px 14px">${RUNS.map(r => `<div class="row at" style="min-height:62px"><i class="ck">${tick}</i><div class="grow"><div style="font-size:16px;font-weight:700">${r[0]}</div><div class="cap">${r[2]} 시작 · ${r[1].toFixed(2)}km</div></div><span class="tag lime atag">출석</span></div>`).join("")}</div>
       <div class="put" id="put"></div><div class="up2 done" id="sdone"><i class="ok">${tick}</i>4명 출석을 처리했어요</div></div>
@@ -1588,7 +1602,7 @@ window.goalCard = (km, st, nx) => `<div class="card" style="padding:20px"><div c
       <div class="card" style="padding:0;overflow:hidden"><div class="limegrad" style="padding:16px"><div style="font-size:17px;font-weight:700">런하우스 크루</div><div style="display:grid;grid-template-columns:1.25fr .75fr 1.35fr;gap:8px;padding-top:12px">${[["15/24", "달린 크루원"], ["2회", "모임"], ["217.8km", "함께 뛴 거리"]].map(([v, t]) => `<div><div class="num" style="font-size:21px;line-height:28px">${v}</div><div style="font-size:12px;font-weight:600">${t}</div></div>`).join("")}</div></div>
       <div style="padding:16px"><div style="font-size:16px;font-weight:700">요즘 뜸해진 분</div>${[["하린", "지난달 5회 → 최근 2주 0회"], ["우진", "지난달 4회 → 최근 2주 0회"]].map(([n, t]) => `<div class="row rest" style="min-height:64px"><span class="av">${n.slice(-1)}</span><div class="grow"><div style="font-size:15px;font-weight:700">${n}</div><div class="cap">${t}</div></div></div>`).join("")}<div class="put on">안부 전하기</div></div></div></div>
     <div class="scr" id="sD"><div class="top"><h1>리그</h1></div>${window.goalCard('<span id="gkm">0</span>', '<span id="gst">1단계</span>', '<span id="gnx"></span>')}<div class="up2 limegrad" id="gup">2단계를 달성했어요</div></div>`;
-  const rows = [...document.querySelectorAll("#show .rr")], ats = [...document.querySelectorAll("#show .at")], rests = [...document.querySelectorAll("#show .rest")], segs = [...document.querySelectorAll("#sD .seg i")], scrs = ["sA", "sB", "sC", "sD"].map($);
+  const rows = [...document.querySelectorAll("#show .rr")], ats = [...document.querySelectorAll("#show .at")], rests = [...document.querySelectorAll("#show .rest")], segs = [...document.querySelectorAll("#sD .seg i")], scrs = ["sA", "sB", "sC", "sD", "sE"].map($), apps = [...document.querySelectorAll("#sE .apps span")], gots = [...document.querySelectorAll("#sE .got")];
 
   // 옆면: 둥근 모서리를 따라 판을 세우고 바깥 방향에 맞춰 밝기를 준다
   function edges() {
@@ -1607,8 +1621,9 @@ window.goalCard = (km, st, nx) => `<div class="card" style="padding:20px"><div c
     h.replaceChildren(...lines.filter(l => l.length).map(l => { const s = document.createElement("span"); s.className = "ln"; s.append(...l); return s; }));
   });
   // 문구들은 한 원통의 면이다. 앞 문구가 위로 돌아 나가는 만큼 다음 문구가 아래에서 돌아 들어온다: [이름, 다음 문구로 넘어가기 시작, 끝]
+  const ADD = 1.7;   // 연동 장면의 길이. 이 동안 뒤 장면들의 시간(p)은 3에서 멈춰 있고, 폰 회전과 문구만 r 로 흐른다
   const INTRO = 1.8;   // 검은 화면 클럽 소개의 길이(화면 높이 단위). 아래 숫자는 소개가 끝난 곳이 0이다
-  const TURNS = [["s0", -1.72, -1.16], ["s1", -.5, .06], ["c0", .46, 1], ["c1", 2.02, 2.6], ["c2", 3.64, 4.08], ["c3", 4.5, 4.98], ["c5", 5.76, 6.18], ["c6", 6.74, 7.24], ["c7", 7.96, 8.5], ["c8", 9.38, 10.04], ["c4", 99, 100]];
+  const TURNS = [["s0", -1.72, -1.16], ["s1", -.5, .06], ["c0", .46, 1], ["c1", 2.02, 2.6], ["c9", 4.24, 4.76], ...[["c2", 3.64, 4.08], ["c3", 4.5, 4.98], ["c5", 5.76, 6.18], ["c6", 6.74, 7.24], ["c7", 7.96, 8.5], ["c8", 9.38, 10.04]].map(([n, a, b]) => [n, a + ADD, b + ADD]), ["c4", 99, 100]];
   const MID = id => ["s0", "s1", "c8"].includes(id) || !["c0", "c1"].includes(id) && film.clientWidth > 860, RAD = [];
   // 두 면이 45도에서도 닿지 않는 반지름: 높이의 절반 + 두 문구의 자리 차이
   const radius = () => { const b = TURNS.map(([id]) => { const e = $(id), h = e.offsetHeight; return { h, y: e.offsetTop + (MID(id) ? 0 : h / 2) }; }); b.slice(1).forEach((n, i) => { RAD[i] = (Math.max(n.h, b[i].h) / 2 + Math.max(0, b[i].y - n.y) / 1.41) * 1.06; }); };
@@ -1654,7 +1669,7 @@ window.goalCard = (km, st, nx) => `<div class="card" style="padding:20px"><div c
   const END = 10.1, comma0 = v => Math.round(v).toLocaleString("ko-KR");
 
   function draw(q) {
-    const p = q - INTRO;
+    const r = q - INTRO, p = r < 3 ? r : Math.max(3, r - ADD);
     const W = film.clientWidth, H = film.clientHeight, small = W <= 860;
     // 배경: 혼자 → 둘 → 모두 → 아침
     const o = [k(-.5, .15, p), k(.8, 1.2, p), k(1.5, 1.95, p)];
@@ -1666,15 +1681,21 @@ window.goalCard = (km, st, nx) => `<div class="card" style="padding:20px"><div c
     $("brand").style.color = am > .8 ? "#17181A" : ""; $("brand").style.opacity = small && am > .5 ? 0 : k(-1.45, -1.15, p);   // 큰 이름이 넘어가면 왼쪽 위에 자리 잡는다
 
     const dw = k(-1.78, -1.5, p); $("down").style.opacity = 1 - dw; $("down").style.visibility = dw === 1 ? "hidden" : "visible"; $("down").style.transform = `translate(-50%,${dw * 60}px)`;
-    scenes(p);
+    scenes(r);
     const cnt = 1 + Math.round(23 * Math.pow(cl((p - 1.02) / .85), 1.5)); txt("cnt", String(cnt)); txt("cntl", cnt > 1 ? "함께 달려요" : "달려요");
     const cu = 1 - Math.pow(1 - cl((p - 8.14) / .55), 3); txt("tkm", comma0(215000 * cu)); txt("t1", comma0(1460 * cu) + "명+"); txt("t2", comma0(72 * cu) + "팀"); txt("t3", comma0(4300 * cu) + "회+");
 
     // 거리: 장면이 끝날 때 10km
-    const run = cl(q / (END + INTRO)) * 10; txt("km", run.toFixed(2)); $("rail").style.transform = `scaleX(${run / 10})`; show("dist", 1 - k(9.4, 9.7, p));
+    const run = cl(q / (END + ADD + INTRO)) * 10; txt("km", run.toFixed(2)); $("rail").style.transform = `scaleX(${run / 10})`; show("dist", 1 - k(9.4, 9.7, p));
+
+    // 쓰던 앱에서 가져와 크루에 넣기
+    apps.forEach((e, i) => e.classList.toggle("on", r > 2.62 + i * .06));
+    gots.forEach((e, i) => { const a = k(2.98 + i * .16, 3.12 + i * .16, r); e.style.opacity = a; e.style.transform = `translateY(${(1 - a) * 24}px)`; });
+    const inn = r > 3.62, tg = gots[0].lastElementChild; tg.classList.toggle("lime", inn); if (tg.textContent !== (inn ? "반영 완료" : "반영 전")) tg.textContent = inn ? "반영 완료" : "반영 전";
+    const gd = k(3.64, 3.76, r); $("sEdone").style.opacity = gd; $("sEdone").style.transform = `translateY(${(1 - gd) * 60}px)`;
 
     // 폰 속 숫자
-    let km = BASE; RUNS.forEach((r, i) => { const a = k(2.95 + i * .24, 3.1 + i * .24, p); km += r[1] * a; rows[i].style.opacity = a; rows[i].style.transform = `translateY(${(1 - a) * 24}px)`; });
+    let km = BASE; RUNS.forEach((r, i) => { const a = k(3.05 + i * .22, 3.2 + i * .22, p); km += r[1] * a; rows[i].style.opacity = a; rows[i].style.transform = `translateY(${(1 - a) * 24}px)`; });
     const up = km >= 2500; txt("skm", n1(km)); txt("slv", up ? "Lv.4" : "Lv.3"); txt("shi", up ? "5,000" : "2,500");
     $("sbar").style.transform = `scaleX(${up ? (km - 2500) / 2500 : (km - 1000) / 1500})`;
     const pop = k(3.86, 4, p); $("sup").style.opacity = pop; $("sup").style.transform = `translateY(${(1 - pop) * 60}px) scale(${.9 + .1 * pop})`;
@@ -1692,7 +1713,7 @@ window.goalCard = (km, st, nx) => `<div class="card" style="padding:20px"><div c
 
     // 폰: 뒷면으로 들어와 장면마다 한 바퀴 돌며 화면을 바꾸고, 숫자 장면에서 잠시 내려갔다가 정면에서 멈춘다
     const S0 = small ? .8 : .92, land = k(9.35, 10.05, p), en = k(2.3, 3, p);
-    const rot = kf(p, [[2.3, -212], [3, -28], [4.6, 22], [5.05, 338], [6.8, 376], [7.24, 742], [8, 712], [9.3, 600], [10.05, 720]]), side = still ? (p < 4.8 ? 0 : p < 7 ? 1 : 3) : rot < 180 ? 0 : rot < 540 ? 1 : 3;
+    const rot = kf(r, [[2.3, -212], [3, -28], [4.22, 12], [4.72, 332], ...[[4.6, 382], [5.05, 698], [6.8, 736], [7.24, 1102], [8, 1072], [9.3, 960], [10.05, 1080]].map(([a, v]) => [a + ADD, v])]), side = still ? (r < 4.5 ? 4 : p < 4.8 ? 0 : p < 7 ? 1 : 3) : rot < 180 ? 4 : rot < 540 ? 0 : rot < 900 ? 1 : 3;
     const ry = still ? 0 : rot, rx = still ? 0 : kf(p, [[2.3, 24], [3, 9], [4.6, 4], [5.05, 8], [6.8, 3], [7.24, 8], [8, 4], [9.3, 22], [10.05, 0]]), rz = still ? 0 : kf(p, [[2.3, -22], [3, 4], [4.6, -4], [5.05, 3], [6.8, -3], [7.24, -4], [8, 3], [9.3, 16], [10.05, 0]]);
     const x = small ? 0 : W * kf(p, [[2.3, .42], [3, .2], [6.8, .2], [7.24, -.2], [8, -.2], [8.4, -.3], [9.3, 0]]);
     const y = H * kf(p, small ? [[2.3, .7], [3, .2], [7.84, .2], [8.2, 1.25], [9.3, 1.1], [10.05, 0]] : [[2.3, .55], [3, 0], [7.84, 0], [8.2, 1.2], [9.3, 1.1], [10.05, 0]]);

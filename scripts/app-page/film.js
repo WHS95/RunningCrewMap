@@ -18,6 +18,8 @@
   // 폰 속 연출 화면: 네 명이 뛴 거리가 차례로 들어와 2,500km 를 넘긴다
   const RUNS = [["민준", 5.82, "06:31"], ["서연", 7.14, "06:30"], ["지수", 6.24, "06:32"], ["준호", 8.3, "06:30"]], BASE = 2476.3;
   const tick = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  // 쓰던 앱 → 건강 앱 → 크루. 가져온 기록은 자동으로 들어가지 않고 골라서 넣는다(앱 동작 그대로)
+  const APPS = ["나이키런클럽", "Garmin", "Apple Watch", "삼성 헬스", "Strava", "COROS"], GOT = [[21, "아침 러닝", "6.42"], [19, "저녁 러닝", "5.05"], [17, "아침 러닝", "10.20"]];
   $("show").innerHTML = `<div class="island"></div><div class="sbar"><span>07:16</span><i>●●●● 5G ▮</i></div>
     <div class="scr" id="sA"><div class="top"><h1>런하우스 크루</h1></div>
     <div class="card" style="padding:20px;background:radial-gradient(70% 60% at 50% 0%,rgba(207,239,104,.18),rgba(207,239,104,0) 70%),var(--card)">
@@ -27,6 +29,10 @@
     <div style="padding:18px 4px 8px;font-size:18px;font-weight:700">오늘 함께 뛴 크루원</div>
     <div class="card" style="padding:4px 14px">${RUNS.map(r => `<div class="row rr" style="min-height:60px"><span class="av">${r[0].slice(-1)}</span><div class="grow"><div style="font-size:15px;font-weight:700">${r[0]}</div><div class="cap">${r[2]} 시작</div></div><span class="num" style="font-size:18px;color:var(--lime)">+${r[1].toFixed(2)}km</span></div>`).join("")}</div>
     <div class="up2 limegrad" id="sup">크루 레벨 4가 됐어요</div></div>
+    <div class="scr" id="sE"><div class="top"><h1>건강 앱 연동</h1></div>
+      <div class="apps">${APPS.map(a => `<span>${a}<i>${tick}</i></span>`).join("")}</div><div class="via">건강 앱에서 가져와요</div>
+      <div class="card" style="padding:4px 14px">${GOT.map(([d, t, v]) => `<div class="row got" style="min-height:60px"><div class="grow"><div class="num" style="font-size:18px">${v}km</div><div class="cap">${window.DT.md(d)} · ${t}</div></div><span class="tag">반영 전</span></div>`).join("")}</div>
+      <div class="up2 limegrad" id="sEdone">6.42km를 크루에 넣었어요</div></div>
     <div class="scr" id="sB"><div class="top"><h1>크루 러닝</h1></div><div class="cap" style="padding:0 4px 12px;font-size:14px">오늘 새벽 정기런 · 기록 4개</div>
       <div class="card" style="padding:4px 14px">${RUNS.map(r => `<div class="row at" style="min-height:62px"><i class="ck">${tick}</i><div class="grow"><div style="font-size:16px;font-weight:700">${r[0]}</div><div class="cap">${r[2]} 시작 · ${r[1].toFixed(2)}km</div></div><span class="tag lime atag">출석</span></div>`).join("")}</div>
       <div class="put" id="put"></div><div class="up2 done" id="sdone"><i class="ok">${tick}</i>4명 출석을 처리했어요</div></div>
@@ -34,7 +40,7 @@
       <div class="card" style="padding:0;overflow:hidden"><div class="limegrad" style="padding:16px"><div style="font-size:17px;font-weight:700">런하우스 크루</div><div style="display:grid;grid-template-columns:1.25fr .75fr 1.35fr;gap:8px;padding-top:12px">${[["15/24", "달린 크루원"], ["2회", "모임"], ["217.8km", "함께 뛴 거리"]].map(([v, t]) => `<div><div class="num" style="font-size:21px;line-height:28px">${v}</div><div style="font-size:12px;font-weight:600">${t}</div></div>`).join("")}</div></div>
       <div style="padding:16px"><div style="font-size:16px;font-weight:700">요즘 뜸해진 분</div>${[["하린", "지난달 5회 → 최근 2주 0회"], ["우진", "지난달 4회 → 최근 2주 0회"]].map(([n, t]) => `<div class="row rest" style="min-height:64px"><span class="av">${n.slice(-1)}</span><div class="grow"><div style="font-size:15px;font-weight:700">${n}</div><div class="cap">${t}</div></div></div>`).join("")}<div class="put on">안부 전하기</div></div></div></div>
     <div class="scr" id="sD"><div class="top"><h1>리그</h1></div>${window.goalCard('<span id="gkm">0</span>', '<span id="gst">1단계</span>', '<span id="gnx"></span>')}<div class="up2 limegrad" id="gup">2단계를 달성했어요</div></div>`;
-  const rows = [...document.querySelectorAll("#show .rr")], ats = [...document.querySelectorAll("#show .at")], rests = [...document.querySelectorAll("#show .rest")], segs = [...document.querySelectorAll("#sD .seg i")], scrs = ["sA", "sB", "sC", "sD"].map($);
+  const rows = [...document.querySelectorAll("#show .rr")], ats = [...document.querySelectorAll("#show .at")], rests = [...document.querySelectorAll("#show .rest")], segs = [...document.querySelectorAll("#sD .seg i")], scrs = ["sA", "sB", "sC", "sD", "sE"].map($), apps = [...document.querySelectorAll("#sE .apps span")], gots = [...document.querySelectorAll("#sE .got")];
 
   // 옆면: 둥근 모서리를 따라 판을 세우고 바깥 방향에 맞춰 밝기를 준다
   function edges() {
@@ -53,8 +59,9 @@
     h.replaceChildren(...lines.filter(l => l.length).map(l => { const s = document.createElement("span"); s.className = "ln"; s.append(...l); return s; }));
   });
   // 문구들은 한 원통의 면이다. 앞 문구가 위로 돌아 나가는 만큼 다음 문구가 아래에서 돌아 들어온다: [이름, 다음 문구로 넘어가기 시작, 끝]
+  const ADD = 1.7;   // 연동 장면의 길이. 이 동안 뒤 장면들의 시간(p)은 3에서 멈춰 있고, 폰 회전과 문구만 r 로 흐른다
   const INTRO = 1.8;   // 검은 화면 클럽 소개의 길이(화면 높이 단위). 아래 숫자는 소개가 끝난 곳이 0이다
-  const TURNS = [["s0", -1.72, -1.16], ["s1", -.5, .06], ["c0", .46, 1], ["c1", 2.02, 2.6], ["c2", 3.64, 4.08], ["c3", 4.5, 4.98], ["c5", 5.76, 6.18], ["c6", 6.74, 7.24], ["c7", 7.96, 8.5], ["c8", 9.38, 10.04], ["c4", 99, 100]];
+  const TURNS = [["s0", -1.72, -1.16], ["s1", -.5, .06], ["c0", .46, 1], ["c1", 2.02, 2.6], ["c9", 4.24, 4.76], ...[["c2", 3.64, 4.08], ["c3", 4.5, 4.98], ["c5", 5.76, 6.18], ["c6", 6.74, 7.24], ["c7", 7.96, 8.5], ["c8", 9.38, 10.04]].map(([n, a, b]) => [n, a + ADD, b + ADD]), ["c4", 99, 100]];
   const MID = id => ["s0", "s1", "c8"].includes(id) || !["c0", "c1"].includes(id) && film.clientWidth > 860, RAD = [];
   // 두 면이 45도에서도 닿지 않는 반지름: 높이의 절반 + 두 문구의 자리 차이
   const radius = () => { const b = TURNS.map(([id]) => { const e = $(id), h = e.offsetHeight; return { h, y: e.offsetTop + (MID(id) ? 0 : h / 2) }; }); b.slice(1).forEach((n, i) => { RAD[i] = (Math.max(n.h, b[i].h) / 2 + Math.max(0, b[i].y - n.y) / 1.41) * 1.06; }); };
@@ -100,7 +107,7 @@
   const END = 10.1, comma0 = v => Math.round(v).toLocaleString("ko-KR");
 
   function draw(q) {
-    const p = q - INTRO;
+    const r = q - INTRO, p = r < 3 ? r : Math.max(3, r - ADD);
     const W = film.clientWidth, H = film.clientHeight, small = W <= 860;
     // 배경: 혼자 → 둘 → 모두 → 아침
     const o = [k(-.5, .15, p), k(.8, 1.2, p), k(1.5, 1.95, p)];
@@ -112,15 +119,21 @@
     $("brand").style.color = am > .8 ? "#17181A" : ""; $("brand").style.opacity = small && am > .5 ? 0 : k(-1.45, -1.15, p);   // 큰 이름이 넘어가면 왼쪽 위에 자리 잡는다
 
     const dw = k(-1.78, -1.5, p); $("down").style.opacity = 1 - dw; $("down").style.visibility = dw === 1 ? "hidden" : "visible"; $("down").style.transform = `translate(-50%,${dw * 60}px)`;
-    scenes(p);
+    scenes(r);
     const cnt = 1 + Math.round(23 * Math.pow(cl((p - 1.02) / .85), 1.5)); txt("cnt", String(cnt)); txt("cntl", cnt > 1 ? "함께 달려요" : "달려요");
     const cu = 1 - Math.pow(1 - cl((p - 8.14) / .55), 3); txt("tkm", comma0(215000 * cu)); txt("t1", comma0(1460 * cu) + "명+"); txt("t2", comma0(72 * cu) + "팀"); txt("t3", comma0(4300 * cu) + "회+");
 
     // 거리: 장면이 끝날 때 10km
-    const run = cl(q / (END + INTRO)) * 10; txt("km", run.toFixed(2)); $("rail").style.transform = `scaleX(${run / 10})`; show("dist", 1 - k(9.4, 9.7, p));
+    const run = cl(q / (END + ADD + INTRO)) * 10; txt("km", run.toFixed(2)); $("rail").style.transform = `scaleX(${run / 10})`; show("dist", 1 - k(9.4, 9.7, p));
+
+    // 쓰던 앱에서 가져와 크루에 넣기
+    apps.forEach((e, i) => e.classList.toggle("on", r > 2.62 + i * .06));
+    gots.forEach((e, i) => { const a = k(2.98 + i * .16, 3.12 + i * .16, r); e.style.opacity = a; e.style.transform = `translateY(${(1 - a) * 24}px)`; });
+    const inn = r > 3.62, tg = gots[0].lastElementChild; tg.classList.toggle("lime", inn); if (tg.textContent !== (inn ? "반영 완료" : "반영 전")) tg.textContent = inn ? "반영 완료" : "반영 전";
+    const gd = k(3.64, 3.76, r); $("sEdone").style.opacity = gd; $("sEdone").style.transform = `translateY(${(1 - gd) * 60}px)`;
 
     // 폰 속 숫자
-    let km = BASE; RUNS.forEach((r, i) => { const a = k(2.95 + i * .24, 3.1 + i * .24, p); km += r[1] * a; rows[i].style.opacity = a; rows[i].style.transform = `translateY(${(1 - a) * 24}px)`; });
+    let km = BASE; RUNS.forEach((r, i) => { const a = k(3.05 + i * .22, 3.2 + i * .22, p); km += r[1] * a; rows[i].style.opacity = a; rows[i].style.transform = `translateY(${(1 - a) * 24}px)`; });
     const up = km >= 2500; txt("skm", n1(km)); txt("slv", up ? "Lv.4" : "Lv.3"); txt("shi", up ? "5,000" : "2,500");
     $("sbar").style.transform = `scaleX(${up ? (km - 2500) / 2500 : (km - 1000) / 1500})`;
     const pop = k(3.86, 4, p); $("sup").style.opacity = pop; $("sup").style.transform = `translateY(${(1 - pop) * 60}px) scale(${.9 + .1 * pop})`;
@@ -138,7 +151,7 @@
 
     // 폰: 뒷면으로 들어와 장면마다 한 바퀴 돌며 화면을 바꾸고, 숫자 장면에서 잠시 내려갔다가 정면에서 멈춘다
     const S0 = small ? .8 : .92, land = k(9.35, 10.05, p), en = k(2.3, 3, p);
-    const rot = kf(p, [[2.3, -212], [3, -28], [4.6, 22], [5.05, 338], [6.8, 376], [7.24, 742], [8, 712], [9.3, 600], [10.05, 720]]), side = still ? (p < 4.8 ? 0 : p < 7 ? 1 : 3) : rot < 180 ? 0 : rot < 540 ? 1 : 3;
+    const rot = kf(r, [[2.3, -212], [3, -28], [4.22, 12], [4.72, 332], ...[[4.6, 382], [5.05, 698], [6.8, 736], [7.24, 1102], [8, 1072], [9.3, 960], [10.05, 1080]].map(([a, v]) => [a + ADD, v])]), side = still ? (r < 4.5 ? 4 : p < 4.8 ? 0 : p < 7 ? 1 : 3) : rot < 180 ? 4 : rot < 540 ? 0 : rot < 900 ? 1 : 3;
     const ry = still ? 0 : rot, rx = still ? 0 : kf(p, [[2.3, 24], [3, 9], [4.6, 4], [5.05, 8], [6.8, 3], [7.24, 8], [8, 4], [9.3, 22], [10.05, 0]]), rz = still ? 0 : kf(p, [[2.3, -22], [3, 4], [4.6, -4], [5.05, 3], [6.8, -3], [7.24, -4], [8, 3], [9.3, 16], [10.05, 0]]);
     const x = small ? 0 : W * kf(p, [[2.3, .42], [3, .2], [6.8, .2], [7.24, -.2], [8, -.2], [8.4, -.3], [9.3, 0]]);
     const y = H * kf(p, small ? [[2.3, .7], [3, .2], [7.84, .2], [8.2, 1.25], [9.3, 1.1], [10.05, 0]] : [[2.3, .55], [3, 0], [7.84, 0], [8.2, 1.2], [9.3, 1.1], [10.05, 0]]);
