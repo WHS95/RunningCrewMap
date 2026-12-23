@@ -23,7 +23,9 @@ export function DesktopLeaguePanel() {
   ) {
     return null;
   }
-  return pathname === "/" ? <HomeIntro /> : <CompactCard />;
+  // 홈이 배포 뒤 다시 만들어지면(배너 수정 등) 서버에서는 주소가 "/index" 로 들어온다.
+  const isHome = pathname === "/" || pathname === "/index";
+  return isHome ? <HomeIntro /> : <CompactCard />;
 }
 
 // 홈: 왼쪽 여백(50vw - 프레임 절반 215px)을 통째로 쓴다.

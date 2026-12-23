@@ -34,7 +34,8 @@ export function MobileNav() {
       href: "/",
       icon: Home,
       label: "홈",
-      isActive: pathname === "/" || pathname === "/home",
+      // "/index": 홈이 배포 뒤 다시 만들어질 때 서버가 보는 주소
+      isActive: pathname === "/" || pathname === "/index" || pathname === "/home",
     },
     {
       href: "/map",
